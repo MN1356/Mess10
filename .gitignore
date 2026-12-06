@@ -8,3 +8,5 @@ assets/.assets.index
 *.o
 moc/
 obj/
+build.sh
+scripts/build-*.sh
