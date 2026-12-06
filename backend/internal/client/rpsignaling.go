@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 )
 
 const (
@@ -360,6 +362,37 @@ func (m *Manager) handleRPJoinResponse(msg *RTCMessage, ch chan *RTCMessage) {
 	}
 }
 
+func (m *Manager) resolveCallerNameLocked(cid int64) string {
+	if cid <= 0 {
+		return ""
+	}
+	if name := strings.TrimSpace(m.contacts[cid]); name != "" {
+		return name
+	}
+	if mapped := m.mapThreadKeyLocked(cid); mapped != 0 && mapped != cid {
+		if name := strings.TrimSpace(m.contacts[mapped]); name != "" {
+			return name
+		}
+		if th := m.threads[mapped]; th != nil && th.Name != "" && !strings.HasPrefix(th.Name, "Thread ") {
+			return th.Name
+		}
+	}
+	for k, v := range m.waThreadMap {
+		if v == cid {
+			if name := strings.TrimSpace(m.contacts[k]); name != "" {
+				return name
+			}
+			if th := m.threads[k]; th != nil && th.Name != "" && !strings.HasPrefix(th.Name, "Thread ") {
+				return th.Name
+			}
+		}
+	}
+	if th := m.threads[cid]; th != nil && th.Name != "" && !strings.HasPrefix(th.Name, "Thread ") {
+		return th.Name
+	}
+	return ""
+}
+
 func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 	callType := "voice"
 	if msg.Ring.RingType == 1 {
@@ -367,10 +400,10 @@ func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 	}
 
 	m.mu.Lock()
-	callerName := ""
-	if cid, err := strconv.ParseInt(msg.Ring.CallerID, 10, 64); err == nil && cid > 0 {
-		callerName = m.contacts[cid]
-	}
+	callerID, _ := strconv.ParseInt(msg.Ring.CallerID, 10, 64)
+	callerName := m.resolveCallerNameLocked(callerID)
+	cli := m.cli
+	confName := msg.Header.ConferenceName
 	sessionID := m.rtcSessionID
 	selfUserID := ""
 	if m.userID > 0 {
@@ -383,7 +416,7 @@ func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 		CallType:       callType,
 		CallerID:       msg.Ring.CallerID,
 		CallerName:     callerName,
-		ConferenceName: msg.Header.ConferenceName,
+		ConferenceName: confName,
 		ServerInfoData: msg.Header.ServerInfoData,
 		TransactionID:  msg.Header.TransactionID,
 		E2eeRequired:   msg.Ring.E2eeRequired,
@@ -398,6 +431,29 @@ func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 		Call: &callEvt,
 	})
 	m.mu.Unlock()
+
+	if callerName == "" && callerID > 0 && cli != nil {
+		go func(id int64, conference string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			resp, err := cli.ExecuteTasks(ctx, &socket.GetContactsFullTask{ContactID: id})
+			if err != nil || resp == nil {
+				return
+			}
+			m.mu.Lock()
+			m.ingestTableLocked(resp, false)
+			name := m.resolveCallerNameLocked(id)
+			if name != "" && m.activeCall != nil && m.activeCall.info.ConferenceName == conference {
+				m.activeCall.info.CallerName = name
+				updatedEvt := m.activeCall.info
+				m.pushEventLocked(Event{
+					Type: "call",
+					Call: &updatedEvt,
+				})
+			}
+			m.mu.Unlock()
+		}(callerID, confName)
+	}
 
 	ev := m.logger.Info().
 		Str("caller_id", msg.Ring.CallerID).

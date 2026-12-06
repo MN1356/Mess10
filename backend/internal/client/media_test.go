@@ -837,3 +837,22 @@ func TestCommunityMemberNameBackfill(t *testing.T) {
 		t.Fatalf("expected backfilled community sender name, got %q", gotName)
 	}
 }
+
+func TestResolveCallerNameAcrossWAThreadMap(t *testing.T) {
+	st := store.New(t.TempDir())
+	mgr := NewManager(st, zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	defer mgr.mu.Unlock()
+
+	mgr.waThreadMap[1001] = 2001
+	mgr.threads[2001] = &Thread{ID: 2001, Name: "Alice E2EE"}
+	if got := mgr.resolveCallerNameLocked(1001); got != "Alice E2EE" {
+		t.Fatalf("expected forward mapped thread name %q, got %q", "Alice E2EE", got)
+	}
+
+	mgr.waThreadMap[1002] = 2002
+	mgr.contacts[1002] = "Bob FB"
+	if got := mgr.resolveCallerNameLocked(2002); got != "Bob FB" {
+		t.Fatalf("expected reverse mapped contact name %q, got %q", "Bob FB", got)
+	}
+}
