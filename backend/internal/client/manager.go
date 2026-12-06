@@ -81,8 +81,9 @@ type Thread struct {
 	Snippet        string `json:"snippet"`
 	LastActivityMs int64  `json:"last_activity_ms"`
 	UnreadCount    int64  `json:"unread_count"`
-	ThreadType     int64  `json:"thread_type"`
-	Encrypted      bool   `json:"encrypted"`
+	ThreadType      int64  `json:"thread_type"`
+	ParentThreadKey int64  `json:"parent_thread_key,omitempty"`
+	Encrypted       bool   `json:"encrypted"`
 	Online         bool   `json:"online,omitempty"`
 	LastActiveMs   int64  `json:"last_active_ms,omitempty"`
 	AvatarPath     string `json:"avatar_path,omitempty"`
@@ -191,9 +192,10 @@ type Manager struct {
 	userName       string
 	lastError      string
 
-	contacts           map[int64]string
-	contactFetchTried  map[int64]bool
-	contactOnline      map[int64]bool
+	contacts              map[int64]string
+	contactFetchTried     map[int64]bool
+	communityMembersTried map[int64]bool
+	contactOnline         map[int64]bool
 	contactLastActive  map[int64]int64
 	presenceSubscribed map[int64]bool
 	contactAvatars     map[int64][]string
@@ -229,9 +231,10 @@ func NewManager(st *store.Store, logger zerolog.Logger, logs *logbuf.RingWriter)
 		waStore:        wastore.New(st.Dir()),
 		logger:         logger,
 		logs:           logs,
-		contacts:           make(map[int64]string),
-		contactFetchTried:  make(map[int64]bool),
-		contactOnline:      make(map[int64]bool),
+		contacts:              make(map[int64]string),
+		contactFetchTried:     make(map[int64]bool),
+		communityMembersTried: make(map[int64]bool),
+		contactOnline:         make(map[int64]bool),
 		contactLastActive:  make(map[int64]int64),
 		presenceSubscribed: make(map[int64]bool),
 		contactAvatars:     make(map[int64][]string),
@@ -702,6 +705,8 @@ func (m *Manager) Logout() error {
 	m.userName = ""
 	m.lastError = ""
 	m.contacts = make(map[int64]string)
+	m.contactFetchTried = make(map[int64]bool)
+	m.communityMembersTried = make(map[int64]bool)
 	m.contactOnline = make(map[int64]bool)
 	m.contactLastActive = make(map[int64]int64)
 	m.presenceSubscribed = make(map[int64]bool)
@@ -3716,11 +3721,28 @@ func (m *Manager) resolveUnknownSenders(threadID int64) {
 		return
 	}
 	m.mu.Lock()
+	// Backfill any already-known contact names on cached messages first.
+	for _, msg := range m.messages[threadID] {
+		if msg == nil || msg.SenderID <= 0 {
+			continue
+		}
+		idStr := strconv.FormatInt(msg.SenderID, 10)
+		if name := m.contacts[msg.SenderID]; name != "" && (msg.SenderName == "" || msg.SenderName == idStr) {
+			msg.SenderName = name
+			cp := cloneMessage(msg)
+			m.pushEventLocked(Event{Type: "message", ThreadID: threadID, Message: &cp})
+		}
+	}
 	if !m.connected || m.cli == nil {
 		m.mu.Unlock()
 		return
 	}
 	cli := m.cli
+	var parentID int64
+	if th := m.threads[threadID]; th != nil && th.ParentThreadKey > 0 && !m.communityMembersTried[th.ParentThreadKey] {
+		parentID = th.ParentThreadKey
+		m.communityMembersTried[parentID] = true
+	}
 	var missing []int64
 	seen := make(map[int64]bool)
 	for _, msg := range m.messages[threadID] {
@@ -3740,29 +3762,78 @@ func (m *Manager) resolveUnknownSenders(threadID int64) {
 	}
 	m.mu.Unlock()
 
-	if len(missing) == 0 {
+	if parentID == 0 && len(missing) == 0 {
 		return
 	}
 
-	go func(ids []int64) {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-		defer cancel()
-		tasks := make([]socket.Task, 0, len(ids))
+	go func(tid, cid int64, ids []int64) {
+		resolved := 0
+		if cid > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			resp, err := cli.ExecuteTasks(ctx, &socket.FetchCommunityMemberList{
+				CommunityID:     cid,
+				Roles:           []int{0},
+				FetchAdminsOnly: 0,
+				Source:          7,
+				ThreadKey:       tid,
+				ThreadRoles:     []int{},
+				RequestID:       methods.GenerateEpochID(),
+			})
+			cancel()
+			if err != nil {
+				m.logger.Warn().Err(err).Int64("community_id", cid).Int64("thread_id", tid).Msg("FetchCommunityMemberList failed")
+				m.mu.Lock()
+				delete(m.communityMembersTried, cid)
+				m.mu.Unlock()
+			} else if resp != nil {
+				m.logger.Info().
+					Int64("community_id", cid).
+					Int("inserted", len(resp.LSInsertCommunityMember)).
+					Int("upserted", len(resp.LSUpdateOrInsertCommunityMember)).
+					Int("contacts", len(resp.LSDeleteThenInsertContact)).
+					Msg("FetchCommunityMemberList completed")
+				m.mu.Lock()
+				m.ingestTableLocked(resp, false)
+				m.mu.Unlock()
+				resolved += len(resp.LSInsertCommunityMember) + len(resp.LSUpdateOrInsertCommunityMember) + len(resp.LSDeleteThenInsertContact)
+			}
+		}
+
 		for _, id := range ids {
-			tasks = append(tasks, &socket.GetContactsFullTask{ContactID: id})
+			m.mu.RLock()
+			alreadyKnown := m.contacts[id] != ""
+			m.mu.RUnlock()
+			if alreadyKnown {
+				resolved++
+				continue
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			resp, err := cli.ExecuteTasks(ctx, &socket.GetContactsFullTask{ContactID: id})
+			cancel()
+			if err != nil {
+				m.logger.Warn().Err(err).Int64("contact_id", id).Msg("GetContactsFullTask failed")
+				m.mu.Lock()
+				delete(m.contactFetchTried, id)
+				m.mu.Unlock()
+				continue
+			}
+			if resp != nil {
+				m.mu.Lock()
+				m.ingestTableLocked(resp, false)
+				resolvedNow := m.contacts[id] != ""
+				m.mu.Unlock()
+				if resolvedNow {
+					resolved++
+				}
+			}
 		}
-		resp, err := cli.ExecuteTasks(ctx, tasks...)
-		if err != nil {
-			m.logger.Debug().Err(err).Int("count", len(ids)).Msg("Fetch unknown community/group senders failed")
-			return
-		}
-		if resp != nil {
-			m.mu.Lock()
-			m.ingestTableLocked(resp, false)
-			m.mu.Unlock()
+
+		if resolved > 0 {
+			m.logger.Info().Int64("thread_id", tid).Int("resolved", resolved).Int("requested", len(ids)).Msg("Resolved community/group sender names")
 			go m.persistCacheSnapshot()
 		}
-	}(missing)
+	}(threadID, parentID, missing)
 }
 
 func (m *Manager) ingestTableLocked(tbl *table.LSTable, isInitial bool) {
@@ -3816,16 +3887,21 @@ func (m *Manager) ingestTableLocked(tbl *table.LSTable, isInitial bool) {
 				m.upsertThreadLocked(key, t.ThreadName, t.Snippet, t.LastActivityTimestampMs, t.UnreadMessageCount, true, t.ThreadType, nil, isInitial)
 				m.ensureGroupPlaceholderLocked(key, isInitial)
 			}
-			continue
-		}
-		avURLs := customURLs
-		if len(avURLs) == 0 {
-			avURLs = m.contactAvatars[key]
+		} else {
+			avURLs := customURLs
 			if len(avURLs) == 0 {
-				avURLs = m.contactAvatars[t.ThreadKey]
+				avURLs = m.contactAvatars[key]
+				if len(avURLs) == 0 {
+					avURLs = m.contactAvatars[t.ThreadKey]
+				}
+			}
+			m.upsertThreadLocked(key, t.ThreadName, t.Snippet, t.LastActivityTimestampMs, t.UnreadMessageCount, true, t.ThreadType, avURLs, isInitial)
+		}
+		if t.ParentThreadKey > 0 {
+			if th := m.threads[key]; th != nil {
+				th.ParentThreadKey = t.ParentThreadKey
 			}
 		}
-		m.upsertThreadLocked(key, t.ThreadName, t.Snippet, t.LastActivityTimestampMs, t.UnreadMessageCount, true, t.ThreadType, avURLs, isInitial)
 	}
 	for _, t := range tbl.LSUpdateOrInsertThread {
 		key := m.mapThreadKeyLocked(t.ThreadKey)
@@ -3840,20 +3916,28 @@ func (m *Manager) ingestTableLocked(tbl *table.LSTable, isInitial bool) {
 				m.upsertThreadLocked(key, t.ThreadName, t.Snippet, t.LastActivityTimestampMs, 0, false, t.ThreadType, nil, isInitial)
 				m.ensureGroupPlaceholderLocked(key, isInitial)
 			}
-			continue
-		}
-		avURLs := customURLs
-		if len(avURLs) == 0 {
-			avURLs = m.contactAvatars[key]
+		} else {
+			avURLs := customURLs
 			if len(avURLs) == 0 {
-				avURLs = m.contactAvatars[t.ThreadKey]
+				avURLs = m.contactAvatars[key]
+				if len(avURLs) == 0 {
+					avURLs = m.contactAvatars[t.ThreadKey]
+				}
+			}
+			m.upsertThreadLocked(key, t.ThreadName, t.Snippet, t.LastActivityTimestampMs, 0, false, t.ThreadType, avURLs, isInitial)
+		}
+		if t.ParentThreadKey > 0 {
+			if th := m.threads[key]; th != nil {
+				th.ParentThreadKey = t.ParentThreadKey
 			}
 		}
-		m.upsertThreadLocked(key, t.ThreadName, t.Snippet, t.LastActivityTimestampMs, 0, false, t.ThreadType, avURLs, isInitial)
 	}
 	for _, p := range tbl.LSAddParticipantIdToGroupThread {
 		key := m.mapThreadKeyLocked(p.ThreadKey)
 		m.addThreadParticipantLocked(key, p.ContactId)
+		if p.Nickname != "" && m.contacts[p.ContactId] == "" {
+			m.setContactNameLocked(p.ContactId, p.Nickname, !isInitial)
+		}
 	}
 	for _, sn := range tbl.LSUpdateThreadSnippet {
 		key := m.mapThreadKeyLocked(sn.ThreadKey)
@@ -4318,6 +4402,9 @@ func (m *Manager) ingestWrappedMessageLocked(wm *table.WrappedMessage, isInitial
 	}
 	m.upsertMessageLocked(msg, !isInitial)
 	m.signalHistoryWaitersLocked(threadID)
+	if !isInitial && wm.SenderId != m.userID && wm.SenderId > 0 && m.contacts[wm.SenderId] == "" {
+		go m.resolveUnknownSenders(threadID)
+	}
 
 	if imgURL != "" && cachedImg == "" {
 		go m.asyncDownloadMessageAttachment(threadID, wm.MessageId, imgURL, "", imgMime, imgKey, "image")
