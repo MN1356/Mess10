@@ -1,0 +1,935 @@
+package client
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	_ "image/gif"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"math"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
+	"go.mau.fi/whatsmeow/proto/waMediaTransport"
+	"golang.org/x/image/webp"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	mediaDownloadTimeout = 10 * time.Second
+	maxMediaDownloadSize = 8 << 20   // 8 MiB
+	maxFileDownloadSize  = 25 << 20  // 25 MiB
+	maxMediaUploadSize   = 25 << 20 // 25 MiB
+)
+
+var mediaHTTP = &http.Client{Timeout: mediaDownloadTimeout}
+
+func mediaHashKey(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])[:24]
+}
+
+func mediaFileBase(key string) string {
+	base := mediaHashKey(key)
+	for _, pfx := range []string{"grp_col_", "grp_mock_"} {
+		if strings.HasPrefix(key, pfx) {
+			return pfx + base
+		}
+	}
+	return base
+}
+
+func findCachedMedia(mediaDir, key string) string {
+	if mediaDir == "" || key == "" {
+		return ""
+	}
+	base := mediaFileBase(key)
+	for _, ext := range []string{".jpg", ".png", ".gif"} {
+		p := filepath.Join(mediaDir, base+ext)
+		if info, err := os.Stat(p); err == nil && info.Size() > 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+func findCachedFile(mediaDir, key string) string {
+	if mediaDir == "" || key == "" {
+		return ""
+	}
+	matches, err := filepath.Glob(filepath.Join(mediaDir, mediaFileBase(key)+".*"))
+	if err != nil {
+		return ""
+	}
+	for _, p := range matches {
+		if strings.HasSuffix(p, ".tmp") {
+			continue
+		}
+		if info, err := os.Stat(p); err == nil && info.Size() > 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+func sanitizeFileName(name string) string {
+	name = strings.TrimSpace(strings.ReplaceAll(name, "\\", "/"))
+	if name == "" {
+		return ""
+	}
+	base := filepath.Base(name)
+	base = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 || r == '/' {
+			return -1
+		}
+		return r
+	}, base)
+	base = strings.TrimSpace(base)
+	if base == "" || base == "." || base == ".." {
+		return ""
+	}
+	return base
+}
+
+func extForFile(fileName, mimeType string, data []byte) string {
+	if safe := sanitizeFileName(fileName); safe != "" {
+		if ext := strings.ToLower(filepath.Ext(safe)); len(ext) >= 2 && len(ext) <= 10 {
+			return ext
+		}
+	}
+	if mimeType == "" && len(data) > 0 {
+		mimeType = http.DetectContentType(data)
+	}
+	baseMime := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	switch baseMime {
+	case "application/pdf":
+		return ".pdf"
+	case "video/mp4":
+		return ".mp4"
+	case "audio/mp4", "audio/x-m4a", "audio/m4a":
+		return ".m4a"
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/ogg", "application/ogg":
+		return ".ogg"
+	case "audio/aac":
+		return ".aac"
+	case "application/zip", "application/x-zip-compressed":
+		return ".zip"
+	case "text/plain":
+		return ".txt"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/png":
+		return ".png"
+	case "image/gif":
+		return ".gif"
+	case "image/webp":
+		return ".webp"
+	}
+	if baseMime != "" {
+		if exts, err := mime.ExtensionsByType(baseMime); err == nil && len(exts) > 0 {
+			return exts[0]
+		}
+	}
+	return ".bin"
+}
+
+func writeMediaAtomic(mediaDir, finalName string, data []byte) (string, error) {
+	if mediaDir == "" || finalName == "" || len(data) == 0 {
+		return "", errors.New("empty media payload")
+	}
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
+		return "", fmt.Errorf("mkdir media dir: %w", err)
+	}
+	finalPath := filepath.Join(mediaDir, finalName)
+	tmpFile, err := os.CreateTemp(mediaDir, finalName+".*.tmp")
+	if err != nil {
+		return "", fmt.Errorf("create media temp: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("write media temp: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("close media temp: %w", err)
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("chmod media temp: %w", err)
+	}
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("rename media: %w", err)
+	}
+	return finalPath, nil
+}
+
+func saveMediaBytes(mediaDir, key, mimeType string, data []byte) (string, error) {
+	if mediaDir == "" || key == "" || len(data) == 0 {
+		return "", errors.New("empty media payload")
+	}
+	if mimeType == "" {
+		mimeType = http.DetectContentType(data)
+	}
+	mimeLower := strings.ToLower(mimeType)
+
+	// BB10 Qt 4.8 ImageView cannot decode WebP, so transcode WebP images to JPEG.
+	ext := ".jpg"
+	switch {
+	case strings.Contains(mimeLower, "webp") || strings.Contains(http.DetectContentType(data), "webp"):
+		img, err := webp.Decode(bytes.NewReader(data))
+		if err != nil {
+			return "", fmt.Errorf("decode webp: %w", err)
+		}
+		var out bytes.Buffer
+		if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 85}); err != nil {
+			return "", fmt.Errorf("encode webp to jpeg: %w", err)
+		}
+		data = out.Bytes()
+		ext = ".jpg"
+	case strings.Contains(mimeLower, "png"):
+		ext = ".png"
+	case strings.Contains(mimeLower, "gif"):
+		ext = ".gif"
+	}
+	return writeMediaAtomic(mediaDir, mediaFileBase(key)+ext, data)
+}
+
+func saveFileBytes(mediaDir, key, origName, mimeType string, data []byte) (string, error) {
+	if mediaDir == "" || key == "" || len(data) == 0 {
+		return "", errors.New("empty file payload")
+	}
+	ext := extForFile(origName, mimeType, data)
+	return writeMediaAtomic(mediaDir, mediaFileBase(key)+ext, data)
+}
+
+func (m *Manager) mediaDir() string {
+	return filepath.Join(m.store.Dir(), "media")
+}
+
+func (m *Manager) downloadWAMedia(
+	ctx context.Context,
+	e2ee *whatsmeow.Client,
+	transport *waMediaTransport.WAMediaTransport,
+	archivePaths map[string]string,
+	mimeType string,
+	cacheKey string,
+) string {
+	return m.downloadWAMediaType(ctx, e2ee, transport, archivePaths, whatsmeow.MediaImage, mimeType, "", cacheKey)
+}
+
+func (m *Manager) downloadWAMediaType(
+	ctx context.Context,
+	e2ee *whatsmeow.Client,
+	transport *waMediaTransport.WAMediaTransport,
+	archivePaths map[string]string,
+	mediaType whatsmeow.MediaType,
+	mimeType string,
+	fileName string,
+	cacheKey string,
+) string {
+	if e2ee == nil || transport == nil || transport.GetIntegral() == nil {
+		return ""
+	}
+	dir := m.mediaDir()
+	if mediaType == whatsmeow.MediaImage {
+		if cached := findCachedMedia(dir, cacheKey); cached != "" {
+			return cached
+		}
+	} else {
+		if cached := findCachedFile(dir, cacheKey); cached != "" {
+			return cached
+		}
+	}
+	if len(archivePaths) > 0 {
+		path := archivePaths[transport.GetAncillary().GetObjectID()]
+		if path == "" {
+			path = archivePaths["_single"]
+		}
+		if path != "" {
+			if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+				if parsed, err := url.Parse(path); err == nil {
+					path = parsed.RequestURI()
+				}
+			}
+			transport = proto.CloneOf(transport)
+			transport.Integral.DirectPath = proto.String(path)
+		}
+	}
+	if transport.GetIntegral().GetDirectPath() == "" {
+		return ""
+	}
+	dlCtx, cancel := context.WithTimeout(ctx, mediaDownloadTimeout)
+	defer cancel()
+	data, err := e2ee.DownloadFB(dlCtx, transport.GetIntegral(), mediaType)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("key", cacheKey).Msg("Download E2EE media failed")
+		return ""
+	}
+	var saved string
+	if mediaType == whatsmeow.MediaImage {
+		saved, err = saveMediaBytes(dir, cacheKey, mimeType, data)
+	} else {
+		saved, err = saveFileBytes(dir, cacheKey, fileName, mimeType, data)
+	}
+	if err != nil {
+		m.logger.Warn().Err(err).Str("key", cacheKey).Msg("Save E2EE media failed")
+		return ""
+	}
+	return saved
+}
+
+func isMetaCookieHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return h == "facebook.com" ||
+		strings.HasSuffix(h, ".facebook.com") ||
+		h == "messenger.com" ||
+		strings.HasSuffix(h, ".messenger.com")
+}
+
+func (m *Manager) fetchHTTPBytes(ctx context.Context, rawURL, acceptHeader string, maxSize int64) ([]byte, string, error) {
+	m.mu.RLock()
+	cli := m.cli
+	m.mu.RUnlock()
+
+	var baseURL, cookieHeader string
+	if cli != nil {
+		baseURL = cli.GetEndpoint("base_url")
+		if ck := cli.GetCookies(); ck != nil {
+			cookieHeader = ck.String()
+		}
+	}
+	if baseURL == "" {
+		baseURL = "https://web.facebook.com"
+	}
+	fetchURL := rawURL
+	if strings.HasPrefix(fetchURL, "/") {
+		fetchURL = strings.TrimRight(baseURL, "/") + fetchURL
+	}
+
+	dlCtx, cancel := context.WithTimeout(ctx, mediaDownloadTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, fetchURL, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("User-Agent", useragent.UserAgent)
+	if acceptHeader != "" {
+		req.Header.Set("Accept", acceptHeader)
+	}
+	if cookieHeader != "" && isMetaCookieHost(req.URL.Hostname()) {
+		req.Header.Set("Cookie", cookieHeader)
+		req.Header.Set("Referer", strings.TrimRight(baseURL, "/")+"/")
+	}
+
+	hc := *mediaHTTP
+	hc.CheckRedirect = func(nextReq *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return http.ErrUseLastResponse
+		}
+		if len(via) > 0 && isMetaCookieHost(nextReq.URL.Hostname()) && isMetaCookieHost(via[0].URL.Hostname()) {
+			if c := via[0].Header.Get("Cookie"); c != "" && nextReq.Header.Get("Cookie") == "" {
+				nextReq.Header.Set("Cookie", c)
+			}
+		}
+		return nil
+	}
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("http status %d", resp.StatusCode)
+	}
+	if cli != nil && resp.Request != nil && isMetaCookieHost(resp.Request.URL.Hostname()) {
+		if ck := cli.GetCookies(); ck != nil {
+			ck.UpdateFromResponse(resp)
+			go m.syncCookiesIfChanged()
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSize+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) == 0 || int64(len(data)) > maxSize {
+		return nil, "", fmt.Errorf("invalid payload length %d", len(data))
+	}
+	return data, resp.Header.Get("Content-Type"), nil
+}
+
+func (m *Manager) downloadHTTPImage(ctx context.Context, rawURL, mimeType, cacheKey string) string {
+	if rawURL == "" || cacheKey == "" {
+		return ""
+	}
+	dir := m.mediaDir()
+	if cached := findCachedMedia(dir, cacheKey); cached != "" {
+		return cached
+	}
+	data, respMime, err := m.fetchHTTPBytes(ctx, rawURL, "image/jpeg,image/png,image/gif,image/webp,*/*", maxMediaDownloadSize)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("key", cacheKey).Msg("HTTP image download failed")
+		return ""
+	}
+	if mimeType == "" {
+		mimeType = respMime
+	}
+	saved, err := saveMediaBytes(dir, cacheKey, mimeType, data)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("mime", mimeType).Str("key", cacheKey).Msg("HTTP image save failed")
+		return ""
+	}
+	return saved
+}
+
+func (m *Manager) downloadCircleAvatar(ctx context.Context, rawURL, cacheKey string) string {
+	if rawURL == "" || cacheKey == "" {
+		return ""
+	}
+	dir := m.mediaDir()
+	if cached := findCachedMedia(dir, cacheKey); cached != "" {
+		return cached
+	}
+	data, respMime, err := m.fetchHTTPBytes(ctx, rawURL, "image/jpeg,image/png,image/gif,image/webp,*/*", maxMediaDownloadSize)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("key", cacheKey).Msg("HTTP circle avatar download failed")
+		return ""
+	}
+	out := data
+	outMime := respMime
+	if pngBytes, err := buildCircleAvatarPNG(data); err == nil {
+		out = pngBytes
+		outMime = "image/png"
+	}
+	saved, err := saveMediaBytes(dir, cacheKey, outMime, out)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("mime", outMime).Str("key", cacheKey).Msg("HTTP circle avatar save failed")
+		return ""
+	}
+	return saved
+}
+
+func (m *Manager) downloadHTTPFile(ctx context.Context, rawURL, fileName, mimeType, cacheKey string) string {
+	if rawURL == "" || cacheKey == "" {
+		return ""
+	}
+	dir := m.mediaDir()
+	if cached := findCachedFile(dir, cacheKey); cached != "" {
+		return cached
+	}
+	data, respMime, err := m.fetchHTTPBytes(ctx, rawURL, "*/*", maxFileDownloadSize)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("key", cacheKey).Msg("HTTP file download failed")
+		return ""
+	}
+	if mimeType == "" {
+		mimeType = respMime
+	}
+	saved, err := saveFileBytes(dir, cacheKey, fileName, mimeType, data)
+	if err != nil {
+		m.logger.Warn().Err(err).Str("mime", mimeType).Str("key", cacheKey).Msg("HTTP file save failed")
+		return ""
+	}
+	return saved
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func blendOver(dst *image.NRGBA, x, y int, c color.NRGBA, cov float64) {
+	if cov <= 0 || c.A == 0 {
+		return
+	}
+	srcA := clamp01((float64(c.A) / 255.0) * cov)
+	cur := dst.NRGBAAt(x, y)
+	dstA := float64(cur.A) / 255.0
+	outA := srcA + dstA*(1-srcA)
+	if outA <= 0 {
+		return
+	}
+	mix := func(sc, dc uint8) uint8 {
+		v := (float64(sc)*srcA + float64(dc)*dstA*(1-srcA)) / outA
+		if v > 255 {
+			return 255
+		}
+		return uint8(v + 0.5)
+	}
+	dst.SetNRGBA(x, y, color.NRGBA{
+		R: mix(c.R, cur.R),
+		G: mix(c.G, cur.G),
+		B: mix(c.B, cur.B),
+		A: uint8(outA*255.0 + 0.5),
+	})
+}
+
+func sampleSquareImage(src image.Image, u, v float64) color.NRGBA {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return color.NRGBA{}
+	}
+	side := w
+	if h < side {
+		side = h
+	}
+	ox := b.Min.X + (w-side)/2
+	oy := b.Min.Y + (h-side)/2
+	sx := float64(ox) + clamp01(u)*float64(side-1)
+	sy := float64(oy) + clamp01(v)*float64(side-1)
+	x0 := int(math.Floor(sx))
+	y0 := int(math.Floor(sy))
+	x1 := x0 + 1
+	y1 := y0 + 1
+	if x1 >= ox+side {
+		x1 = ox + side - 1
+	}
+	if y1 >= oy+side {
+		y1 = oy + side - 1
+	}
+	fx := sx - float64(x0)
+	fy := sy - float64(y0)
+	c00 := color.NRGBAModel.Convert(src.At(x0, y0)).(color.NRGBA)
+	c10 := color.NRGBAModel.Convert(src.At(x1, y0)).(color.NRGBA)
+	c01 := color.NRGBAModel.Convert(src.At(x0, y1)).(color.NRGBA)
+	c11 := color.NRGBAModel.Convert(src.At(x1, y1)).(color.NRGBA)
+	lerp := func(a, b, t float64) float64 { return a + (b-a)*t }
+	ch := func(v00, v10, v01, v11 uint8) uint8 {
+		top := lerp(float64(v00), float64(v10), fx)
+		bot := lerp(float64(v01), float64(v11), fx)
+		return uint8(lerp(top, bot, fy) + 0.5)
+	}
+	return color.NRGBA{
+		R: ch(c00.R, c10.R, c01.R, c11.R),
+		G: ch(c00.G, c10.G, c01.G, c11.G),
+		B: ch(c00.B, c10.B, c01.B, c11.B),
+		A: ch(c00.A, c10.A, c01.A, c11.A),
+	}
+}
+
+func drawCircleAvatar(dst *image.NRGBA, src image.Image, cx, cy, r float64) {
+	b := dst.Bounds()
+	minX := int(math.Max(float64(b.Min.X), math.Floor(cx-r-1)))
+	maxX := int(math.Min(float64(b.Max.X-1), math.Ceil(cx+r+1)))
+	minY := int(math.Max(float64(b.Min.Y), math.Floor(cy-r-1)))
+	maxY := int(math.Min(float64(b.Max.Y-1), math.Ceil(cy+r+1)))
+	for y := minY; y <= maxY; y++ {
+		py := float64(y) + 0.5
+		v := (py - (cy - r)) / (2 * r)
+		for x := minX; x <= maxX; x++ {
+			px := float64(x) + 0.5
+			d := math.Hypot(px-cx, py-cy)
+			cov := clamp01(r + 0.5 - d)
+			if cov <= 0 {
+				continue
+			}
+			u := (px - (cx - r)) / (2 * r)
+			blendOver(dst, x, y, sampleSquareImage(src, u, v), cov)
+		}
+	}
+}
+
+func punchCircleCutout(dst *image.NRGBA, cx, cy, r float64) {
+	b := dst.Bounds()
+	minX := int(math.Max(float64(b.Min.X), math.Floor(cx-r-1)))
+	maxX := int(math.Min(float64(b.Max.X-1), math.Ceil(cx+r+1)))
+	minY := int(math.Max(float64(b.Min.Y), math.Floor(cy-r-1)))
+	maxY := int(math.Min(float64(b.Max.Y-1), math.Ceil(cy+r+1)))
+	for y := minY; y <= maxY; y++ {
+		py := float64(y) + 0.5
+		for x := minX; x <= maxX; x++ {
+			px := float64(x) + 0.5
+			d := math.Hypot(px-cx, py-cy)
+			cut := clamp01(r + 0.5 - d)
+			if cut <= 0 {
+				continue
+			}
+			cur := dst.NRGBAAt(x, y)
+			cur.A = uint8(float64(cur.A)*(1-cut) + 0.5)
+			dst.SetNRGBA(x, y, cur)
+		}
+	}
+}
+
+func decodeLocalImage(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	return img, err
+}
+
+// buildCircleAvatarPNG crops and masks raw avatar image bytes into a 96x96 circular PNG.
+func buildCircleAvatarPNG(raw []byte) ([]byte, error) {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, 96, 96))
+	drawCircleAvatar(dst, img, 48, 48, 46.5)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// buildGroupCollagePNG builds a 96x96 Messenger-style 2-avatar overlapping circle collage.
+func buildGroupCollagePNG(path1, path2 string) ([]byte, error) {
+	img1, err := decodeLocalImage(path1)
+	if err != nil {
+		return nil, err
+	}
+	img2, err := decodeLocalImage(path2)
+	if err != nil {
+		return nil, err
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, 96, 96))
+	drawCircleAvatar(dst, img1, 63, 33, 27)
+	punchCircleCutout(dst, 33, 63, 30.5)
+	drawCircleAvatar(dst, img2, 33, 63, 27)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// buildGroupPlaceholderPNG draws a 96x96 Messenger blue circular group icon.
+func buildGroupPlaceholderPNG() ([]byte, error) {
+	const size = 96
+	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
+	bg := color.NRGBA{R: 0, G: 132, B: 255, A: 255}
+	fgBack := color.NRGBA{R: 205, G: 232, B: 255, A: 255}
+	fgFront := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+
+	for y := 0; y < size; y++ {
+		py := float64(y) + 0.5
+		for x := 0; x < size; x++ {
+			px := float64(x) + 0.5
+			mainD := math.Hypot(px-48, py-48)
+			mainCov := clamp01(44.5 - mainD)
+			if mainCov <= 0 {
+				continue
+			}
+			blendOver(dst, x, y, bg, mainCov)
+
+			innerClip := clamp01(41.5 - mainD)
+			if innerClip <= 0 {
+				continue
+			}
+			// Back person (right)
+			backHead := clamp01(8.5 - math.Hypot(px-59, py-36))
+			backBody := 0.0
+			if py <= 64.5 && py >= 46 {
+				ed := math.Hypot((px-59)/14.5, (py-64)/14.5)
+				backBody = clamp01((1.0-ed)*14.5 + 0.5)
+				if py > 63.5 {
+					backBody *= clamp01(64.5 - py)
+				}
+			}
+			backCov := math.Max(backHead, backBody) * innerClip
+			if backCov > 0 {
+				blendOver(dst, x, y, fgBack, backCov)
+			}
+
+			// Front person (left)
+			frontHead := clamp01(10.0 - math.Hypot(px-40, py-39))
+			frontBody := 0.0
+			if py <= 67.5 && py >= 48 {
+				ed := math.Hypot((px-40)/18.0, (py-67)/15.5)
+				frontBody = clamp01((1.0-ed)*16.0 + 0.5)
+				if py > 66.5 {
+					frontBody *= clamp01(67.5 - py)
+				}
+			}
+			frontCov := math.Max(frontHead, frontBody) * innerClip
+			if frontCov > 0 {
+				blendOver(dst, x, y, fgFront, frontCov)
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, dst); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+type outgoingMediaData struct {
+	fileName   string
+	mimeType   string
+	data       []byte
+	isImage    bool
+	isVideo    bool
+	isVoice    bool
+	durationMS int
+	width      uint32
+	height     uint32
+}
+
+func isBlockedExecutableExt(ext string) bool {
+	switch strings.ToLower(strings.TrimSpace(ext)) {
+	case ".exe", ".msi", ".bat", ".cmd", ".sh", ".apk", ".bar", ".dmg",
+		".deb", ".rpm", ".jar", ".com", ".scr", ".vbs", ".ps1":
+		return true
+	}
+	return false
+}
+
+func mimeForOutgoingExt(ext string) string {
+	switch strings.ToLower(strings.TrimSpace(ext)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".bmp":
+		return "image/bmp"
+	case ".mp4":
+		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".webm":
+		return "video/webm"
+	case ".3gp":
+		return "video/3gpp"
+	case ".mp3", ".mpeg":
+		return "audio/mpeg"
+	case ".aac":
+		return "audio/aac"
+	case ".m4a":
+		return "audio/mp4"
+	case ".ogg":
+		return "audio/ogg"
+	case ".wav":
+		return "audio/wav"
+	case ".flac":
+		return "audio/flac"
+	case ".amr":
+		return "audio/amr"
+	case ".pdf":
+		return "application/pdf"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xls":
+		return "application/vnd.ms-excel"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case ".ppt":
+		return "application/vnd.ms-powerpoint"
+	case ".pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case ".txt":
+		return "text/plain"
+	case ".csv":
+		return "text/csv"
+	case ".rtf":
+		return "application/rtf"
+	case ".zip":
+		return "application/zip"
+	}
+	return ""
+}
+
+func readOutgoingMedia(filePath string) (*outgoingMediaData, error) {
+	cleaned := strings.TrimSpace(strings.TrimPrefix(filePath, "file://"))
+	if cleaned == "" {
+		return nil, fmt.Errorf("%w: file path is required", ErrBadInput)
+	}
+	ext := strings.ToLower(filepath.Ext(cleaned))
+	if isBlockedExecutableExt(ext) {
+		return nil, fmt.Errorf("%w: executable/installer files are not supported", ErrBadInput)
+	}
+	info, err := os.Stat(cleaned)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: file not found", ErrBadInput)
+	}
+	if info.Size() <= 0 {
+		return nil, fmt.Errorf("%w: file is empty", ErrBadInput)
+	}
+	if info.Size() > maxMediaUploadSize {
+		return nil, fmt.Errorf("%w: file exceeds 25 MB limit", ErrBadInput)
+	}
+	data, err := os.ReadFile(cleaned)
+	if err != nil {
+		return nil, fmt.Errorf("read file: %w", err)
+	}
+	fileName := sanitizeFileName(filepath.Base(cleaned))
+	if fileName == "" {
+		fileName = "attachment.bin"
+	}
+	mimeType := mimeForOutgoingExt(ext)
+	if mimeType == "" {
+		mimeType = mime.TypeByExtension(ext)
+		if semi := strings.IndexByte(mimeType, ';'); semi >= 0 {
+			mimeType = strings.TrimSpace(mimeType[:semi])
+		}
+	}
+	if mimeType == "" {
+		mimeType = http.DetectContentType(data)
+		if semi := strings.IndexByte(mimeType, ';'); semi >= 0 {
+			mimeType = strings.TrimSpace(mimeType[:semi])
+		}
+	} else if mimeType == "application/ogg" {
+		mimeType = "audio/ogg"
+	}
+	isImage := strings.HasPrefix(mimeType, "image/")
+	isVideo := strings.HasPrefix(mimeType, "video/")
+	var w, h uint32
+	if isImage {
+		if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr == nil && cfg.Width > 0 && cfg.Height > 0 {
+			w = uint32(cfg.Width)
+			h = uint32(cfg.Height)
+		}
+	}
+	return &outgoingMediaData{
+		fileName: fileName,
+		mimeType: mimeType,
+		data:     data,
+		isImage:  isImage,
+		isVideo:  isVideo,
+		width:    w,
+		height:   h,
+	}, nil
+}
+
+func clampThumb400(w, h uint32) (uint32, uint32) {
+	if w == 0 || h == 0 {
+		return 400, 400
+	}
+	if w <= 400 && h <= 400 {
+		return w, h
+	}
+	if w >= h {
+		return 400, uint32((uint64(h) * 400) / uint64(w))
+	}
+	return uint32((uint64(w) * 400) / uint64(h)), 400
+}
+
+func wrapOutgoingE2EEMedia(media *outgoingMediaData, up whatsmeow.UploadResponse) (waConsumerApplication.ConsumerApplication_Content_Content, error) {
+	tw, th := clampThumb400(media.width, media.height)
+	anc := &waMediaTransport.WAMediaTransport_Ancillary{
+		FileLength: proto.Uint64(uint64(len(media.data))),
+		Mimetype:   proto.String(media.mimeType),
+	}
+	if media.isImage {
+		anc.Thumbnail = &waMediaTransport.WAMediaTransport_Ancillary_Thumbnail{
+			ThumbnailWidth:  proto.Uint32(tw),
+			ThumbnailHeight: proto.Uint32(th),
+		}
+	}
+	if up.ObjectID != "" {
+		anc.ObjectID = proto.String(up.ObjectID)
+	}
+	transport := &waMediaTransport.WAMediaTransport{
+		Integral: &waMediaTransport.WAMediaTransport_Integral{
+			FileSHA256:        up.FileSHA256,
+			MediaKey:          up.MediaKey,
+			FileEncSHA256:     up.FileEncSHA256,
+			DirectPath:        proto.String(up.DirectPath),
+			MediaKeyTimestamp: proto.Int64(time.Now().Unix()),
+		},
+		Ancillary: anc,
+	}
+	if media.isImage {
+		w := media.width
+		h := media.height
+		if w == 0 || h == 0 {
+			w, h = tw, th
+		}
+		imgMsg := &waConsumerApplication.ConsumerApplication_ImageMessage{
+			Caption: &waCommon.MessageText{},
+		}
+		if err := imgMsg.Set(&waMediaTransport.ImageTransport{
+			Integral: &waMediaTransport.ImageTransport_Integral{Transport: transport},
+			Ancillary: &waMediaTransport.ImageTransport_Ancillary{
+				Height: proto.Uint32(h),
+				Width:  proto.Uint32(w),
+			},
+		}); err != nil {
+			return nil, err
+		}
+		return &waConsumerApplication.ConsumerApplication_Content_ImageMessage{ImageMessage: imgMsg}, nil
+	}
+	if media.isVideo {
+		vidMsg := &waConsumerApplication.ConsumerApplication_VideoMessage{
+			Caption: &waCommon.MessageText{},
+		}
+		if err := vidMsg.Set(&waMediaTransport.VideoTransport{
+			Integral: &waMediaTransport.VideoTransport_Integral{Transport: transport},
+			Ancillary: &waMediaTransport.VideoTransport_Ancillary{
+				Caption: &waCommon.MessageText{},
+			},
+		}); err != nil {
+			return nil, err
+		}
+		return &waConsumerApplication.ConsumerApplication_Content_VideoMessage{VideoMessage: vidMsg}, nil
+	}
+	if media.isVoice || strings.HasPrefix(media.mimeType, "audio/") {
+		sec := (media.durationMS + 500) / 1000
+		if sec < 1 {
+			sec = 1
+		}
+		audioMsg := &waConsumerApplication.ConsumerApplication_AudioMessage{
+			PTT: proto.Bool(media.isVoice),
+		}
+		if err := audioMsg.Set(&waMediaTransport.AudioTransport{
+			Integral: &waMediaTransport.AudioTransport_Integral{Transport: transport},
+			Ancillary: &waMediaTransport.AudioTransport_Ancillary{
+				Seconds: proto.Uint32(uint32(sec)),
+			},
+		}); err != nil {
+			return nil, err
+		}
+		return &waConsumerApplication.ConsumerApplication_Content_AudioMessage{AudioMessage: audioMsg}, nil
+	}
+	docMsg := &waConsumerApplication.ConsumerApplication_DocumentMessage{
+		FileName: proto.String(media.fileName),
+	}
+	if err := docMsg.Set(&waMediaTransport.DocumentTransport{
+		Integral:  &waMediaTransport.DocumentTransport_Integral{Transport: transport},
+		Ancillary: &waMediaTransport.DocumentTransport_Ancillary{},
+	}); err != nil {
+		return nil, err
+	}
+	return &waConsumerApplication.ConsumerApplication_Content_DocumentMessage{DocumentMessage: docMsg}, nil
+}

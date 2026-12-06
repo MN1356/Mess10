@@ -1,0 +1,467 @@
+package client
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
+)
+
+const (
+	defaultFBAppID = "2220391788200892"
+	rpSignalingURL = "https://gateway.facebook.com/ws/rpsignaling"
+)
+
+// CallEvent represents an incoming, outgoing, or updated Multiway call state emitted on /events.
+type CallEvent struct {
+	State          string       `json:"state"`
+	Direction      string       `json:"direction,omitempty"`
+	CallType       string       `json:"call_type"`
+	CallerID       string       `json:"caller_id,omitempty"`
+	CallerName     string       `json:"caller_name,omitempty"`
+	ConferenceName string       `json:"conference_name,omitempty"`
+	ServerInfoData string       `json:"server_info_data,omitempty"`
+	TransactionID  string       `json:"transaction_id,omitempty"`
+	Reason         string       `json:"reason,omitempty"`
+	E2eeRequired   bool         `json:"e2ee_required"`
+	Turn           *RTCTurnInfo `json:"turn,omitempty"`
+}
+
+func (m *Manager) connectRPSignaling() {
+	m.rtcMu.Lock()
+	defer m.rtcMu.Unlock()
+
+	m.mu.Lock()
+	cli := m.cli
+	userID := m.userID
+	loggedIn := m.loggedIn
+	if !loggedIn || cli == nil || userID <= 0 || m.rtcSock != nil {
+		m.mu.Unlock()
+		return
+	}
+	origin := cli.GetEndpoint("base_url")
+	dialOpts := *cli.GetHTTP().GetWebsocketDialer()
+	ctx, cancel := context.WithCancel(context.Background())
+	sessionID := fmt.Sprintf("%d", time.Now().UnixNano()%9000000000+1000000000)
+
+	var sock *dgw.Socket
+	sock = dgw.NewSocket(dgw.SocketOptions{
+		GetCookies: func() string {
+			m.mu.RLock()
+			c := m.cli
+			m.mu.RUnlock()
+			if c == nil || c.GetCookies() == nil {
+				return ""
+			}
+			return c.GetCookies().String()
+		},
+		OnConnect: func(sCtx context.Context, s *dgw.Socket, _ func(error)) error {
+			stream, err := s.EstablishStream(sCtx, dgw.StreamInit{
+				Parameters:   json.RawMessage("{}"),
+				LogName:      "rpsignaling",
+				FrameHandler: m.handleRPSignalingFrame,
+			})
+			if err != nil {
+				return err
+			}
+			m.mu.Lock()
+			if m.rtcSock == s {
+				m.rtcStream = stream
+			}
+			m.mu.Unlock()
+			m.logger.Info().Msg("RP signaling stream established")
+			return nil
+		},
+		Origin:         origin,
+		WSURL:          rpSignalingURL,
+		DialOpts:       dialOpts,
+		Log:            m.logger.With().Str("socket", "rpsignaling").Logger(),
+		Facebook:       true,
+		LoggingID:      true,
+		AppStreamGroup: "group1",
+		ExtraQuery:     map[string]string{"x-dgw-app-useUnifiedStream": "true"},
+		AppID:          defaultFBAppID,
+		UserID:         strconv.FormatInt(userID, 10),
+	})
+
+	m.rtcCancel = cancel
+	m.rtcSock = sock
+	m.rtcSessionID = sessionID
+	m.mu.Unlock()
+
+	go m.runRPSignalingLoop(ctx, sock)
+}
+
+func (m *Manager) runRPSignalingLoop(ctx context.Context, sock *dgw.Socket) {
+	backoff := 2 * time.Second
+	for {
+		start := time.Now()
+		err := sock.Connect(ctx)
+		m.mu.Lock()
+		if m.rtcSock == sock {
+			m.rtcStream = nil
+		}
+		m.mu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(start) > 2*time.Minute {
+			backoff = 2 * time.Second
+		}
+		m.logger.Warn().Err(err).Dur("reconnect_in", backoff).Msg("RP signaling disconnected, reconnecting")
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		if backoff < 60*time.Second {
+			backoff *= 2
+			if backoff > 60*time.Second {
+				backoff = 60 * time.Second
+			}
+		}
+	}
+}
+
+func (m *Manager) handleRPSignalingFrame(_ context.Context, frame []byte) error {
+	msg, err := DecodeSignalingMessage(frame)
+	if err != nil {
+		m.logger.Warn().Int("len", len(frame)).Err(err).Msg("RP signaling: failed to decode frame")
+		return nil
+	}
+
+	ev := m.logger.Info().
+		Int32("hdr_type", msg.Header.Type).
+		Int16("body_type", msg.BodyType).
+		Int32("status", msg.Header.StatusCode).
+		Int16("resp_code", msg.Header.ResponseStatusCode).
+		Str("err_msg", msg.Header.ErrorMessage).
+		Str("conference", msg.Header.ConferenceName).
+		Str("tx_id", msg.Header.TransactionID).
+		Int64("seq", msg.Header.Seq)
+	if msg.BodyType == 0 {
+		if len(msg.Header.ExtraMap) > 0 {
+			ev = ev.Interface("extra", msg.Header.ExtraMap)
+		}
+		preview := frame
+		if len(preview) > 512 {
+			preview = preview[:512]
+		}
+		ev = ev.Str("raw_hex", hex.EncodeToString(preview))
+	}
+	ev.Msg("RP signaling received")
+
+	if msg.Header.TransactionID != "" {
+		m.mu.Lock()
+		ch := m.rtcJoinWaiters[msg.Header.TransactionID]
+		m.mu.Unlock()
+		if ch != nil {
+			m.handleRPJoinResponse(msg, ch)
+		}
+	}
+
+	switch {
+	case msg.BodyType == 3:
+		m.handleRPServerMediaUpdateRequest(msg)
+	case msg.BodyType == 8 && msg.Ring != nil:
+		m.handleRPRingRequest(msg)
+	case msg.BodyType == 10 && msg.Dismiss != nil:
+		m.handleRPDismissRequest(msg)
+	case msg.BodyType == 11:
+		m.handleRPConferenceStateRequest(msg)
+	case msg.BodyType == 17:
+		m.handleRPDataMessageRequest(msg)
+	case msg.BodyType == 32:
+		m.handleRPNotifyRequest(msg)
+	}
+	return nil
+}
+
+func (m *Manager) nextRTCOutgoingSeq() (stream *dgw.PersistentStream, sessionID string, seq int64) {
+	m.mu.Lock()
+	stream = m.rtcStream
+	sessionID = m.rtcSessionID
+	seq = 1
+	if m.activeCall != nil {
+		m.activeCall.seq++
+		seq = m.activeCall.seq
+	}
+	m.mu.Unlock()
+	return stream, sessionID, seq
+}
+
+func (m *Manager) handleRPConferenceStateRequest(msg *RTCMessage) {
+	stream, sessionID, seq := m.nextRTCOutgoingSeq()
+	if stream != nil {
+		ack := EncodeConferenceStateResponse(msg.Header, sessionID, seq, msg.ConferenceVersion)
+		go m.sendRPSignalingPayload(stream, ack, "ConferenceStateResponse")
+	}
+
+	if len(msg.ParticipantStates) == 0 {
+		return
+	}
+	m.mu.Lock()
+	active := m.activeCall
+	if active != nil && active.info.Direction == "outgoing" && active.info.ConferenceName == msg.Header.ConferenceName {
+		if st, ok := msg.ParticipantStates[active.info.CallerID]; ok {
+			nextState := ""
+			if st >= 8 && active.info.State != "connected" {
+				nextState = "connected"
+			} else if (st == 6 || st == 7) && active.info.State == "calling" {
+				nextState = "ringing_out"
+			}
+			if nextState != "" {
+				active.info.State = nextState
+				evCopy := active.info
+				m.pushEventLocked(Event{Type: "call", Call: &evCopy})
+			}
+		}
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) handleRPServerMediaUpdateRequest(msg *RTCMessage) {
+	stream, sessionID, seq := m.nextRTCOutgoingSeq()
+	if stream != nil {
+		ack := EncodeServerMediaUpdateResponse(msg.Header, sessionID, seq, msg.ServerMediaUpdateVersion)
+		go m.sendRPSignalingPayload(stream, ack, "ServerMediaUpdateResponse")
+	}
+
+	if len(msg.PeerE2eeBundles) == 0 && len(msg.MediaUpdates) == 0 && msg.JoinRemoteOfferSDP == "" {
+		return
+	}
+	m.mu.Lock()
+	active := m.activeCall
+	var (
+		e2eeMsgs   [][]byte
+		userID     = m.userID
+		confName   = msg.Header.ConferenceName
+		srvInfo    = msg.Header.ServerInfoData
+		streamRef  = m.rtcStream
+		sessID     = m.rtcSessionID
+		hasUpdate  bool
+	)
+	if active != nil && active.info.ConferenceName == confName {
+		hasUpdate = len(msg.MediaUpdates) > 0 || msg.JoinRemoteOfferSDP != ""
+		if len(msg.PeerE2eeBundles) > 0 && active.e2ee != nil && userID > 0 {
+			if srvInfo == "" {
+				srvInfo = active.info.ServerInfoData
+			}
+			selfUserID := strconv.FormatInt(userID, 10)
+			e2eeMsgs = m.buildPeerE2eeKeyPayloadsLocked(context.Background(), active, confName, srvInfo, sessID, selfUserID, msg.PeerE2eeBundles)
+		}
+		if len(msg.PeerE2eeBundles) > 0 && active.info.Direction == "outgoing" && active.info.State != "connected" {
+			active.info.State = "connected"
+			evCopy := active.info
+			m.pushEventLocked(Event{Type: "call", Call: &evCopy})
+		}
+	}
+	m.mu.Unlock()
+
+	if hasUpdate {
+		go m.applyRemoteSDPUpdate(active, msg.MediaUpdates, msg.JoinRemoteOfferSDP)
+	}
+	if streamRef != nil {
+		for _, payload := range e2eeMsgs {
+			go m.sendRPSignalingPayload(streamRef, payload, "DataMessageRequest(E2eeKey)")
+		}
+	}
+}
+
+func (m *Manager) handleRPDataMessageRequest(msg *RTCMessage) {
+	preview := msg.DataPayload
+	if len(preview) > 40 {
+		preview = preview[:40]
+	}
+	m.logger.Info().
+		Str("topic", msg.DataTopic).
+		Int("payload_len", len(msg.DataPayload)).
+		Str("payload_hex_prefix", hex.EncodeToString(preview)).
+		Msg("RP signaling: DataMessageRequest")
+
+	if msg.DataTopic == "E2eeKey" && len(msg.DataPayload) > 0 {
+		m.mu.RLock()
+		var e2ee *callE2EESession
+		var sframe *sframeKeyRing
+		if m.activeCall != nil {
+			e2ee = m.activeCall.e2ee
+			sframe = m.activeCall.sframe
+		}
+		m.mu.RUnlock()
+		if e2ee != nil {
+			sender, kind, pt, err := e2ee.DecryptE2eeKey(context.Background(), msg.DataPayload)
+			if err != nil {
+				m.logger.Warn().Err(err).Str("sender", sender).Str("kind", kind).Msg("RP signaling: E2eeKey decrypt failed")
+			} else {
+				m.logger.Info().
+					Str("sender", sender).
+					Str("kind", kind).
+					Int("pt_len", len(pt)).
+					Str("pt_hex", hex.EncodeToString(pt)).
+					Msg("RP signaling: E2eeKey DECRYPTED")
+				if sframe != nil && len(pt) == sframeChainKeyLen {
+					var keyErr error
+					if kind == "signal" {
+						_, keyErr = sframe.SetNextChainKey(pt)
+					} else {
+						keyErr = sframe.SetChainKey(1, pt)
+					}
+					if keyErr != nil {
+						m.logger.Warn().Err(keyErr).Msg("RP signaling: set SFrame chain key failed")
+					} else {
+						m.mu.Lock()
+						if m.activeCall != nil && m.activeCall.info.Direction == "outgoing" && m.activeCall.info.State != "connected" {
+							m.activeCall.info.State = "connected"
+							evCopy := m.activeCall.info
+							m.pushEventLocked(Event{Type: "call", Call: &evCopy})
+						}
+						m.mu.Unlock()
+					}
+				}
+			}
+		}
+	}
+
+	stream, sessionID, seq := m.nextRTCOutgoingSeq()
+	if stream != nil {
+		ack := EncodeDataMessageResponse(msg.Header, sessionID, seq)
+		go m.sendRPSignalingPayload(stream, ack, "DataMessageResponse")
+	}
+}
+
+func (m *Manager) handleRPNotifyRequest(msg *RTCMessage) {
+	m.logger.Info().
+		Str("topic", msg.NotifyTopic).
+		Int32("version", msg.NotifyVersion).
+		Msg("RP signaling: NotifyRequest")
+
+	stream, sessionID, seq := m.nextRTCOutgoingSeq()
+	if stream != nil {
+		ack := EncodeNotifyResponse(msg.Header, sessionID, seq, msg.NotifyTopic, msg.NotifyVersion)
+		go m.sendRPSignalingPayload(stream, ack, "NotifyResponse")
+	}
+}
+
+func (m *Manager) handleRPJoinResponse(msg *RTCMessage, ch chan *RTCMessage) {
+	m.logger.Info().
+		Int32("status", msg.Header.StatusCode).
+		Str("err_msg", msg.Header.ErrorMessage).
+		Str("tx_id", msg.Header.TransactionID).
+		Int("sdp_len", len(msg.JoinSDP)).
+		Msg("RP signaling: JoinResponse")
+
+	select {
+	case ch <- msg:
+	default:
+	}
+}
+
+func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
+	callType := "voice"
+	if msg.Ring.RingType == 1 {
+		callType = "video"
+	}
+
+	m.mu.Lock()
+	callerName := ""
+	if cid, err := strconv.ParseInt(msg.Ring.CallerID, 10, 64); err == nil && cid > 0 {
+		callerName = m.contacts[cid]
+	}
+	sessionID := m.rtcSessionID
+	selfUserID := ""
+	if m.userID > 0 {
+		selfUserID = strconv.FormatInt(m.userID, 10)
+	}
+	stream := m.rtcStream
+	callEvt := CallEvent{
+		State:          "ringing",
+		Direction:      "incoming",
+		CallType:       callType,
+		CallerID:       msg.Ring.CallerID,
+		CallerName:     callerName,
+		ConferenceName: msg.Header.ConferenceName,
+		ServerInfoData: msg.Header.ServerInfoData,
+		TransactionID:  msg.Header.TransactionID,
+		E2eeRequired:   msg.Ring.E2eeRequired,
+		Turn:           msg.Ring.Turn,
+	}
+	if m.activeCall != nil {
+		m.activeCall.closeDone()
+	}
+	m.activeCall = &activeCallState{info: callEvt, seq: 0}
+	m.pushEventLocked(Event{
+		Type: "call",
+		Call: &callEvt,
+	})
+	m.mu.Unlock()
+
+	ev := m.logger.Info().
+		Str("caller_id", msg.Ring.CallerID).
+		Str("caller_name", callerName).
+		Str("call_type", callType).
+		Str("conference", msg.Header.ConferenceName).
+		Int32("e2ee_mode", msg.Ring.E2eeMode).
+		Bool("e2ee_required", msg.Ring.E2eeRequired)
+	if msg.Ring.Turn != nil {
+		ev = ev.Str("turn_ipv4", msg.Ring.Turn.IPv4).Int32("turn_udp_port", msg.Ring.Turn.UDPPort)
+	}
+	ev.Msg("RP signaling: RingRequest")
+
+	if stream != nil {
+		ack := EncodeRingResponse(msg.Header, sessionID, selfUserID)
+		go m.sendRPSignalingPayload(stream, ack, "RingResponse")
+	}
+}
+
+func (m *Manager) handleRPDismissRequest(msg *RTCMessage) {
+	m.mu.Lock()
+	sessionID := m.rtcSessionID
+	stream := m.rtcStream
+	var oldPC interface{ Close() error }
+	if m.activeCall != nil && m.activeCall.info.ConferenceName == msg.Header.ConferenceName {
+		m.activeCall.closeDone()
+		if m.activeCall.pc != nil {
+			oldPC = m.activeCall.pc
+		}
+		m.activeCall = nil
+	}
+	m.pushEventLocked(Event{
+		Type: "call",
+		Call: &CallEvent{
+			State:          "dismissed",
+			ConferenceName: msg.Header.ConferenceName,
+			ServerInfoData: msg.Header.ServerInfoData,
+			TransactionID:  msg.Header.TransactionID,
+			Reason:         msg.Dismiss.ReasonText,
+		},
+	})
+	m.mu.Unlock()
+	if oldPC != nil {
+		_ = oldPC.Close()
+	}
+
+	m.logger.Info().
+		Str("conference", msg.Header.ConferenceName).
+		Int32("reason", msg.Dismiss.Reason).
+		Str("reason_text", msg.Dismiss.ReasonText).
+		Msg("RP signaling: DismissRequest")
+
+	if stream != nil {
+		ack := EncodeDismissAck(msg.Header, sessionID)
+		go m.sendRPSignalingPayload(stream, ack, "DismissAck")
+	}
+}
+
+func (m *Manager) sendRPSignalingPayload(stream *dgw.PersistentStream, payload []byte, label string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := stream.SendData(ctx, payload); err != nil {
+		m.logger.Warn().Err(err).Str("msg", label).Msg("RP signaling: send failed")
+		return
+	}
+	m.logger.Info().Str("msg", label).Msg("RP signaling: sent")
+}

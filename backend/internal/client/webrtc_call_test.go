@@ -1,0 +1,178 @@
+package client
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/pion/webrtc/v4"
+)
+
+func TestMatchSDPICEParams(t *testing.T) {
+	base := strings.Join([]string{
+		"v=0",
+		"o=- 1 2 IN IP4 127.0.0.1",
+		"m=audio 9 UDP/TLS/RTP/SAVPF 111",
+		"a=ice-ufrag:ufragBase",
+		"a=ice-pwd:pwdBase1234567890",
+		"m=video 9 UDP/TLS/RTP/SAVPF 96",
+		"a=ice-ufrag:ufragBase",
+		"a=ice-pwd:pwdBase1234567890",
+		"",
+	}, "\r\n")
+
+	targetDiff := strings.Join([]string{
+		"v=0",
+		"m=audio 9 UDP/TLS/RTP/SAVPF 111",
+		"a=ice-ufrag:otherUfrag",
+		"a=ice-pwd:otherPwd1234567890",
+		"m=data 9 UDP/DTLS/SCTP webrtc-datachannel",
+		"a=ice-ufrag:otherUfrag",
+		"a=ice-pwd:otherPwd1234567890",
+		"",
+	}, "\r\n")
+
+	got, changed := matchSDPICEParams(base, targetDiff)
+	if !changed {
+		t.Fatalf("expected changed=true for differing credentials")
+	}
+	if !strings.Contains(got, "a=ice-ufrag:ufragBase\r\n") || !strings.Contains(got, "a=ice-pwd:pwdBase1234567890\r\n") {
+		t.Fatalf("expected CRLF-preserved rewritten ICE params, got:\n%s", got)
+	}
+	if strings.Contains(got, "otherUfrag") || strings.Contains(got, "otherPwd") {
+		t.Fatalf("old ICE params remained in SDP:\n%s", got)
+	}
+
+	gotSame, changedSame := matchSDPICEParams(base, got)
+	if changedSame {
+		t.Fatalf("expected changed=false when credentials already match")
+	}
+	if gotSame != got {
+		t.Fatalf("expected unchanged SDP")
+	}
+}
+
+func TestMergeRemoteSDPUpdateAndPionRenegotiation(t *testing.T) {
+	m := &Manager{}
+	pc, _, _, _, err := m.createOfferPeerConnection(nil, "stream-1", nil, nil)
+	if err != nil {
+		t.Fatalf("createOfferPeerConnection: %v", err)
+	}
+	defer pc.Close()
+
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		t.Fatalf("CreateOffer: %v", err)
+	}
+	if err := pc.SetLocalDescription(offer); err != nil {
+		t.Fatalf("SetLocalDescription(offer): %v", err)
+	}
+
+	joinAns := strings.Join([]string{
+		"v=0",
+		"o=- 2179543503868163101 2 IN IP4 127.0.0.1",
+		"s=-",
+		"t=0 0",
+		"a=group:BUNDLE 0 1 2",
+		"a=msid-semantic: WMS",
+		"a=ice-lite",
+		"m=audio 40007 UDP/TLS/RTP/SAVPF 111",
+		"c=IN IP4 157.240.13.146",
+		"a=rtcp:9 IN IP4 0.0.0.0",
+		"a=ice-ufrag:ufragBase",
+		"a=ice-pwd:pwdBase1234567890",
+		"a=fingerprint:sha-256 53:02:19:7B:D1:D1:04:7E:74:8D:F3:ED:C2:E9:98:2D:B9:38:C9:F2:76:5A:55:96:6D:B0:4D:FD:AF:0A:57:9F",
+		"a=setup:passive",
+		"a=mid:0",
+		"a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid",
+		"a=recvonly",
+		"a=rtcp-mux",
+		"a=rtpmap:111 opus/48000/2",
+		"m=video 40007 UDP/TLS/RTP/SAVPF 108 96",
+		"c=IN IP4 157.240.13.146",
+		"a=rtcp:9 IN IP4 0.0.0.0",
+		"a=ice-ufrag:ufragBase",
+		"a=ice-pwd:pwdBase1234567890",
+		"a=fingerprint:sha-256 53:02:19:7B:D1:D1:04:7E:74:8D:F3:ED:C2:E9:98:2D:B9:38:C9:F2:76:5A:55:96:6D:B0:4D:FD:AF:0A:57:9F",
+		"a=setup:passive",
+		"a=mid:1",
+		"a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid",
+		"a=sendonly",
+		"a=rtcp-mux",
+		"a=rtpmap:108 H264/90000",
+		"a=fmtp:108 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+		"a=rtpmap:96 VP8/90000",
+		"m=application 40007 UDP/DTLS/SCTP webrtc-datachannel",
+		"c=IN IP4 157.240.13.146",
+		"a=ice-ufrag:ufragBase",
+		"a=ice-pwd:pwdBase1234567890",
+		"a=fingerprint:sha-256 53:02:19:7B:D1:D1:04:7E:74:8D:F3:ED:C2:E9:98:2D:B9:38:C9:F2:76:5A:55:96:6D:B0:4D:FD:AF:0A:57:9F",
+		"a=setup:passive",
+		"a=mid:2",
+		"a=max-message-size:262144",
+		"a=sctp-port:5000",
+		"",
+	}, "\r\n")
+
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: joinAns}); err != nil {
+		t.Fatalf("SetRemoteDescription(joinAns): %v", err)
+	}
+
+	updates := map[int32]string{
+		1: strings.Join([]string{
+			"m=video 40007 UDP/TLS/RTP/SAVPF 108 96",
+			"c=IN IP4 157.240.13.146",
+			"a=rtcp:9 IN IP4 0.0.0.0",
+			"a=ice-ufrag:ufragBase",
+			"a=ice-pwd:pwdBase1234567890",
+			"a=fingerprint:sha-256 53:02:19:7B:D1:D1:04:7E:74:8D:F3:ED:C2:E9:98:2D:B9:38:C9:F2:76:5A:55:96:6D:B0:4D:FD:AF:0A:57:9F",
+			"a=setup:passive",
+			"a=mid:1",
+			"a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid",
+			"a=inactive",
+			"a=rtcp-mux",
+			"a=rtpmap:108 H264/90000",
+			"a=fmtp:108 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+			"a=rtpmap:96 VP8/90000",
+		}, "\r\n"),
+		3: strings.Join([]string{
+			"m=audio 40007 UDP/TLS/RTP/SAVPF 111",
+			"c=IN IP4 157.240.13.146",
+			"a=rtcp:9 IN IP4 0.0.0.0",
+			"a=ice-ufrag:ufragBase",
+			"a=ice-pwd:pwdBase1234567890",
+			"a=fingerprint:sha-256 53:02:19:7B:D1:D1:04:7E:74:8D:F3:ED:C2:E9:98:2D:B9:38:C9:F2:76:5A:55:96:6D:B0:4D:FD:AF:0A:57:9F",
+			"a=setup:passive",
+			"a=mid:3",
+			"a=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid",
+			"a=sendonly",
+			"a=msid:peer:ep track-3",
+			"a=rtcp-mux",
+			"a=rtpmap:111 opus/48000/2",
+			"a=ssrc:2695545921 cname:peer:ep",
+		}, "\r\n"),
+	}
+
+	merged := mergeRemoteSDPUpdate(joinAns, updates)
+	if !strings.Contains(merged, "a=group:BUNDLE 0 1 2 3\r\n") {
+		t.Fatalf("expected updated BUNDLE group in merged SDP:\n%s", merged)
+	}
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: merged}); err != nil {
+		t.Fatalf("SetRemoteDescription(merged Offer): %v", err)
+	}
+	reAns, err := pc.CreateAnswer(nil)
+	if err != nil {
+		t.Fatalf("CreateAnswer: %v", err)
+	}
+	if err := pc.SetLocalDescription(reAns); err != nil {
+		t.Fatalf("SetLocalDescription(reAns): %v", err)
+	}
+	foundMid3 := false
+	for _, tr := range pc.GetTransceivers() {
+		if tr.Mid() == "3" && tr.Kind() == webrtc.RTPCodecTypeAudio {
+			foundMid3 = true
+		}
+	}
+	if !foundMid3 {
+		t.Fatalf("expected audio transceiver mid=3 after renegotiation")
+	}
+}

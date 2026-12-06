@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NDK_IMAGE="${BBNDK_IMAGE:-docker.io/accupara/bbndk:latest}"
+DEVICE="${1:-${BB10_DEVICE:-192.168.0.100}}"
+PASSWORD="${2:-${BB10_PASSWORD:-}}"
+BAR="$ROOT/build/messenger10.bar"
+
+if [ ! -f "$BAR" ]; then
+  echo "Missing $BAR — run ./build.sh first." >&2
+  exit 1
+fi
+if [ -z "$PASSWORD" ]; then
+  read -r -s -p "Device password ($DEVICE): " PASSWORD
+  echo
+fi
+
+podman run --rm --net=host --userns=keep-id -v "$ROOT:/src" -w /src "$NDK_IMAGE" \
+  blackberry-deploy -installApp -launchApp -device "$DEVICE" -password "$PASSWORD" -package build/messenger10.bar

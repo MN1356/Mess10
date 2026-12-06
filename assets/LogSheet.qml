@@ -1,0 +1,53 @@
+import bb.cascades 1.4
+
+Sheet {
+    id: logSheet
+
+    onCreationCompleted: {
+        backend.fetchLogs();
+    }
+
+    onClosed: {
+        logSheet.destroy();
+    }
+
+    Page {
+        titleBar: TitleBar {
+            title: "Daemon Logs"
+            dismissAction: ActionItem {
+                title: "Close"
+                onTriggered: {
+                    logSheet.close();
+                }
+            }
+            acceptAction: ActionItem {
+                title: "Refresh"
+                onTriggered: {
+                    backend.fetchLogs();
+                }
+            }
+        }
+
+        ScrollView {
+            horizontalAlignment: HorizontalAlignment.Fill
+            verticalAlignment: VerticalAlignment.Fill
+
+            Container {
+                horizontalAlignment: HorizontalAlignment.Fill
+                leftPadding: ui.du(1.8)
+                rightPadding: ui.du(1.8)
+                topPadding: ui.du(1.6)
+                bottomPadding: ui.du(2)
+
+                Label {
+                    text: backend.debugLogs
+                    multiline: true
+                    textStyle {
+                        fontSize: FontSize.XXSmall
+                        color: Color.create(backend.primaryText)
+                    }
+                }
+            }
+        }
+    }
+}

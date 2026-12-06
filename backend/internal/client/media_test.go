@@ -1,0 +1,839 @@
+package client
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/messagix/types"
+	"go.mau.fi/util/l10n"
+	"go.mau.fi/whatsmeow/proto/waArmadilloApplication"
+	"go.mau.fi/whatsmeow/proto/waArmadilloXMA"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
+	"go.mau.fi/whatsmeow"
+	waTypes "go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+	"maunium.net/go/mautrix/bridgev2"
+	"messenger-bb10/backend/internal/store"
+)
+
+func TestSaveAndFindCachedMedia(t *testing.T) {
+	dir := t.TempDir()
+
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+
+	p1, err := saveMediaBytes(dir, "msg-png-1", "image/png", pngBuf.Bytes())
+	if err != nil {
+		t.Fatalf("saveMediaBytes png failed: %v", err)
+	}
+	info, err := os.Stat(p1)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 file, got info=%v err=%v", info, err)
+	}
+	if got := findCachedMedia(dir, "msg-png-1"); got != p1 {
+		t.Fatalf("cache hit mismatch: got %q want %q", got, p1)
+	}
+
+	var jpgBuf bytes.Buffer
+	if err := jpeg.Encode(&jpgBuf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	p2, err := saveMediaBytes(dir, "msg-jpg-2", "", jpgBuf.Bytes())
+	if err != nil {
+		t.Fatalf("saveMediaBytes jpg failed: %v", err)
+	}
+	if got := findCachedMedia(dir, "msg-jpg-2"); got != p2 {
+		t.Fatalf("cache hit mismatch: got %q want %q", got, p2)
+	}
+}
+
+func TestApplyReactionLocked(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.upsertMessageLocked(&Message{
+		ID:          "m1",
+		ThreadID:    100,
+		SenderID:    1,
+		Text:        "hello",
+		TimestampMs: 1000,
+	}, false)
+
+	if !mgr.applyReactionLocked(100, "m1", "u1", "❤️", true) {
+		t.Fatal("expected add reaction to report changed")
+	}
+	if !mgr.applyReactionLocked(100, "m1", "u2", "👍", true) {
+		t.Fatal("expected second actor reaction to report changed")
+	}
+	if mgr.applyReactionLocked(100, "m1", "u2", "👍", true) {
+		t.Fatal("expected duplicate same reaction to return false")
+	}
+	if !mgr.applyReactionLocked(100, "m1", "u1", "😂", true) {
+		t.Fatal("expected changing reaction to return true")
+	}
+	if len(mgr.messages[100][0].Reactions) != 2 || mgr.messages[100][0].Reactions["u1"] != "😂" {
+		t.Fatalf("unexpected reactions map: %+v", mgr.messages[100][0].Reactions)
+	}
+	if !mgr.applyReactionLocked(100, "m1", "u1", "", true) {
+		t.Fatal("expected removing reaction to return true")
+	}
+	if len(mgr.messages[100][0].Reactions) != 1 || mgr.messages[100][0].Reactions["u2"] != "👍" {
+		t.Fatalf("unexpected reactions after remove: %+v", mgr.messages[100][0].Reactions)
+	}
+	evtCount := len(mgr.events)
+	mgr.mu.Unlock()
+	if evtCount != 4 {
+		t.Fatalf("expected 4 published reaction events, got %d", evtCount)
+	}
+}
+
+func TestIngestThreadAvatars(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 0, G: 128, B: 255, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/expired.png" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBuf.Bytes())
+	}))
+	defer srv.Close()
+
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.ingestTableLocked(&table.LSTable{
+		LSDeleteThenInsertContact: []*table.LSDeleteThenInsertContact{
+			{Id: 101, Name: "Alice", ProfilePictureUrl: srv.URL + "/expired.png", ProfilePictureFallbackUrl: srv.URL + "/alice.png"},
+			{Id: 303, Name: "Bob", ProfilePictureUrl: srv.URL + "/bob.png"},
+			{Id: 304, Name: "Carol", ProfilePictureUrl: srv.URL + "/carol.png"},
+		},
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
+			{ThreadKey: 101, ThreadType: table.ONE_TO_ONE, ThreadName: "Alice", LastActivityTimestampMs: 2000},
+			{ThreadKey: 202, ThreadType: table.GROUP_THREAD, ThreadName: "Team", ThreadPictureUrl: srv.URL + "/team.png", LastActivityTimestampMs: 1000},
+			{ThreadKey: 404, ThreadType: table.GROUP_THREAD, ThreadName: "GroupNoPic", ThreadPictureUrlFallback: "/messaging/lightspeed/media_fallback/?entity_id=404", LastActivityTimestampMs: 500},
+			{ThreadKey: 505, ThreadType: table.GROUP_THREAD, ThreadName: "EmptyGroup", LastActivityTimestampMs: 400},
+		},
+		LSAddParticipantIdToGroupThread: []*table.LSAddParticipantIdToGroupThread{
+			{ThreadKey: 404, ContactId: 303},
+			{ThreadKey: 404, ContactId: 304},
+		},
+	}, true)
+	mgr.mu.Unlock()
+
+	mgr.refreshGroupCollage(404)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mgr.mu.RLock()
+		p1 := mgr.threads[101].AvatarPath
+		p2 := mgr.threads[202].AvatarPath
+		p3 := mgr.threads[404].AvatarPath
+		p4 := mgr.threads[505].AvatarPath
+		mgr.mu.RUnlock()
+		if p1 != "" && p2 != "" && strings.HasPrefix(filepath.Base(p3), "grp_col_") && strings.HasPrefix(filepath.Base(p4), "grp_mock_") {
+			for _, p := range []string{p1, p2, p3, p4} {
+				if _, err := os.Stat(p); err != nil {
+					t.Fatalf("stat %s: %v", p, err)
+				}
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for thread avatars to download")
+}
+
+func TestDownloadHTTPImageRelativeFallback(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 12, G: 200, B: 34, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/messaging/lightspeed/media_fallback/" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(pngBuf.Bytes())
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	saved := mgr.downloadHTTPImage(t.Context(), u.String()+"/messaging/lightspeed/media_fallback/?entity_id=1", "", "rel-test")
+	if saved == "" {
+		t.Fatalf("expected saved path for media_fallback URL")
+	}
+	if _, err := os.Stat(saved); err != nil {
+		t.Fatalf("stat saved: %v", err)
+	}
+}
+
+func TestParseCookieBundleAndSyncRotation(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "cookie-editor-json",
+			raw:  `[{"name":"xs","value":"xsVal"},{"name":"c_user","value":"12345"},{"name":"datr","value":"datrVal"},{"name":"fr","value":"frVal"}]`,
+			want: "frVal",
+		},
+		{
+			name: "header-string",
+			raw:  "Cookie: datr=datrVal; c_user=12345; xs=xsVal; fr=frVal",
+			want: "frVal",
+		},
+		{
+			name: "netscape-txt",
+			raw:  "# comment\n.facebook.com\tTRUE\t/\tTRUE\t1900000000\txs\txsVal\n.facebook.com\tTRUE\t/\tTRUE\t1900000000\tc_user\t12345\n.facebook.com\tTRUE\t/\tTRUE\t1900000000\tdatr\tdatrVal\n.facebook.com\tTRUE\t/\tTRUE\t1900000000\tfr\tfrVal\n",
+			want: "frVal",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseCookieBundle(tc.raw)
+			if got["xs"] != "xsVal" || got["c_user"] != "12345" || got["datr"] != "datrVal" || got["fr"] != tc.want {
+				t.Fatalf("unexpected parsed cookies: %+v", got)
+			}
+		})
+	}
+
+	st := store.New(t.TempDir())
+	mgr := NewManager(st, zerolog.Nop(), nil)
+	if err := mgr.persistState(map[string]string{"xs": "old", "c_user": "1", "datr": "d"}, 1, "U", nil); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := mgr.LoadSavedSync()
+	if err != nil || loaded == nil || mgr.lastSavedCookies["xs"] != "old" {
+		t.Fatalf("LoadSavedSync mismatch: err=%v loaded=%+v saved=%+v", err, loaded, mgr.lastSavedCookies)
+	}
+	if err := mgr.persistState(map[string]string{"xs": "rotated", "c_user": "1", "datr": "d", "fr": "newfr"}, 1, "U", nil); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := st.Load()
+	if err != nil || reloaded.Cookies["xs"] != "rotated" || reloaded.Cookies["fr"] != "newfr" {
+		t.Fatalf("rotated cookies not persisted: %+v err=%v", reloaded, err)
+	}
+}
+
+func TestSaveAndFindCachedFile(t *testing.T) {
+	dir := t.TempDir()
+	pdfData := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n")
+	p, err := saveFileBytes(dir, "doc-1", "../report.pdf", "application/pdf", pdfData)
+	if err != nil {
+		t.Fatalf("saveFileBytes failed: %v", err)
+	}
+	if filepath.Ext(p) != ".pdf" {
+		t.Fatalf("expected .pdf extension, got %q", p)
+	}
+	if got := findCachedFile(dir, "doc-1"); got != p {
+		t.Fatalf("findCachedFile mismatch: got %q want %q", got, p)
+	}
+	if s := sanitizeFileName(`..\..\secret.txt`); s != "secret.txt" {
+		t.Fatalf("sanitizeFileName traversal: got %q", s)
+	}
+	if !isMetaCookieHost("web.facebook.com") || !isMetaCookieHost("facebook.com") || !isMetaCookieHost("www.messenger.com") {
+		t.Fatal("expected meta hosts to match")
+	}
+	if isMetaCookieHost("evilfacebook.com") || isMetaCookieHost("fbcdn.net") {
+		t.Fatal("unexpected non-meta host match")
+	}
+}
+
+func TestExtractWAContentCallsLinksAndEvents(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+
+	// 1. Armadillo missed audio call via TargetType
+	missedCallEvt := &events.FBMessage{
+		Message: &waArmadilloApplication.Armadillo{
+			Payload: &waArmadilloApplication.Armadillo_Payload{
+				Payload: &waArmadilloApplication.Armadillo_Payload_Content{
+					Content: &waArmadilloApplication.Armadillo_Content{
+						Content: &waArmadilloApplication.Armadillo_Content_ExtendedContentMessage{
+							ExtendedContentMessage: &waArmadilloXMA.ExtendedContentMessage{
+								TargetType: waArmadilloXMA.ExtendedContentMessage_RTC_MISSED_AUDIO_CALL.Enum(),
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	res := mgr.extractWAContent(t.Context(), nil, nil, missedCallEvt, nil, "m-call-1")
+	if res.kind != "call" || res.callType != "audio" || !res.callMissed || res.text != "Missed voice call" {
+		t.Fatalf("unexpected Armadillo missed call result: %+v", res)
+	}
+
+	// 2. ExtendedTextMessage link unwrapping l.php redirect
+	linkEvt := &events.FBMessage{
+		Message: &waConsumerApplication.ConsumerApplication{
+			Payload: &waConsumerApplication.ConsumerApplication_Payload{
+				Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
+					Content: &waConsumerApplication.ConsumerApplication_Content{
+						Content: &waConsumerApplication.ConsumerApplication_Content_ExtendedTextMessage{
+							ExtendedTextMessage: &waConsumerApplication.ConsumerApplication_ExtendedTextMessage{
+								Text:         &waCommon.MessageText{Text: proto.String("Check this out")},
+								CanonicalURL: proto.String("https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Farticle&h=abc"),
+								Title:        proto.String("Example Article"),
+								Description:  proto.String("Summary text"),
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	linkRes := mgr.extractWAContent(t.Context(), nil, nil, linkEvt, nil, "m-link-1")
+	if linkRes.linkURL != "https://example.com/article" || linkRes.linkTitle != "Example Article" || linkRes.linkDesc != "Summary text" {
+		t.Fatalf("unexpected ExtendedTextMessage result: %+v", linkRes)
+	}
+
+	// 3. Bare URL in plain MessageText
+	bareEvt := &events.FBMessage{
+		Message: &waConsumerApplication.ConsumerApplication{
+			Payload: &waConsumerApplication.ConsumerApplication_Payload{
+				Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
+					Content: &waConsumerApplication.ConsumerApplication_Content{
+						Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{
+							MessageText: &waCommon.MessageText{Text: proto.String("See (https://openai.com/docs).")},
+						},
+					},
+				},
+			},
+		},
+	}
+	bareRes := mgr.extractWAContent(t.Context(), nil, nil, bareEvt, nil, "m-bare-1")
+	if bareRes.linkURL != "https://openai.com/docs" {
+		t.Fatalf("expected extracted bare URL, got %q", bareRes.linkURL)
+	}
+
+	// 4. Live events.FBCallEvent ended call
+	mgr.ingestWACallEvent(&events.FBCallEvent{
+		ID:        "evt-1",
+		ParentID:  "call-999",
+		Chat:      waTypes.JID{User: "123456", Server: waTypes.MessengerServer},
+		Actor:     waTypes.JID{User: "123456", Server: waTypes.MessengerServer},
+		CallType:  "audio",
+		EventType: "ended",
+		Duration:  55 * time.Second,
+		Timestamp: time.Unix(1700000000, 0),
+	})
+	mgr.mu.RLock()
+	msgs := mgr.messages[123456]
+	mgr.mu.RUnlock()
+	if len(msgs) != 1 || msgs[0].Kind != "call" || msgs[0].Text != "Voice call (0:55)" || msgs[0].CallMissed {
+		t.Fatalf("unexpected ingested FBCallEvent message: %+v", msgs)
+	}
+}
+
+func TestIngestWrappedMessageFilesStickersAndCalls(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	pdfBytes := []byte("%PDF-1.4\nhello")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sticker.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBuf.Bytes())
+		case "/spec.pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write(pdfBytes)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.upsertThreadLocked(777, "Bob", "", 100, 0, false, table.ONE_TO_ONE, nil, true)
+
+	// XMA call log
+	mgr.ingestWrappedMessageLocked(&table.WrappedMessage{
+		LSInsertMessage: &table.LSInsertMessage{
+			ThreadKey:   777,
+			MessageId:   "m-xma-call",
+			SenderId:    777,
+			TimestampMs: 1000,
+		},
+		XMAAttachments: []*table.WrappedXMA{{
+			LSInsertXmaAttachment: &table.LSInsertXmaAttachment{
+				TitleText: "Missed voice call",
+			},
+			CTA: &table.LSInsertAttachmentCta{Type_: "xma_rtc_missed_audio"},
+		}},
+	}, true)
+
+	// Sticker message
+	mgr.ingestWrappedMessageLocked(&table.WrappedMessage{
+		LSInsertMessage: &table.LSInsertMessage{
+			ThreadKey:   777,
+			MessageId:   "m-sticker",
+			SenderId:    777,
+			TimestampMs: 2000,
+		},
+		Stickers: []*table.LSInsertStickerAttachment{{
+			PlayableUrl:         srv.URL + "/sticker.png",
+			PlayableUrlMimeType: "image/png",
+		}},
+	}, true)
+
+	// PDF blob attachment
+	mgr.ingestWrappedMessageLocked(&table.WrappedMessage{
+		LSInsertMessage: &table.LSInsertMessage{
+			ThreadKey:   777,
+			MessageId:   "m-file",
+			SenderId:    777,
+			TimestampMs: 3000,
+		},
+		BlobAttachments: []*table.LSInsertBlobAttachment{{
+			Filename:            "spec.pdf",
+			Filesize:            int64(len(pdfBytes)),
+			PlayableUrl:         srv.URL + "/spec.pdf",
+			PlayableUrlMimeType: "application/pdf",
+			AttachmentType:      table.AttachmentTypeFile,
+		}},
+	}, true)
+	mgr.mu.Unlock()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mgr.mu.RLock()
+		var gotCall, gotSticker, gotFile *Message
+		for _, m := range mgr.messages[777] {
+			switch m.ID {
+			case "m-xma-call":
+				gotCall = m
+			case "m-sticker":
+				gotSticker = m
+			case "m-file":
+				gotFile = m
+			}
+		}
+		ready := gotCall != nil && gotSticker != nil && gotSticker.ImagePath != "" && gotFile != nil && gotFile.FilePath != ""
+		mgr.mu.RUnlock()
+		if ready {
+			if gotCall.Kind != "call" || !gotCall.CallMissed || gotCall.LinkURL != "" {
+				t.Fatalf("unexpected wrapped call message: %+v", gotCall)
+			}
+			if gotFile.Kind != "file" || gotFile.FileName != "spec.pdf" || gotFile.FileSize != int64(len(pdfBytes)) {
+				t.Fatalf("unexpected wrapped file message: %+v", gotFile)
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for wrapped sticker and file downloads")
+}
+
+func TestNativeLoginStepConversionAndDevicePersistence(t *testing.T) {
+	st := store.New(t.TempDir())
+	mgr := NewManager(st, zerolog.Nop(), nil)
+
+	devID := uuid.New()
+	famID := uuid.New()
+	ns := &types.NativeSession{
+		AccessToken:    "tok-123",
+		AppID:          "256002347743983",
+		DeviceID:       devID,
+		FamilyDeviceID: famID,
+	}
+	ld := &types.MessengerLoginDevice{
+		DeviceID:       devID,
+		FamilyDeviceID: famID,
+		MachineID:      "mach-1",
+	}
+	if err := mgr.persistStateFull(map[string]string{"xs": "x", "c_user": "1", "datr": "d"}, types.MessengerLiteAndroid, ns, ld, 1, "Alice", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr2 := NewManager(st, zerolog.Nop(), nil)
+	loaded, err := mgr2.LoadSavedSync()
+	if err != nil || loaded == nil {
+		t.Fatalf("LoadSavedSync failed: err=%v loaded=%+v", err, loaded)
+	}
+	if mgr2.platform != types.MessengerLiteAndroid || mgr2.nativeSession == nil || mgr2.nativeSession.AccessToken != "tok-123" || mgr2.loginDevice == nil || mgr2.loginDevice.MachineID != "mach-1" {
+		t.Fatalf("native session/device not restored: plat=%v ns=%+v ld=%+v", mgr2.platform, mgr2.nativeSession, mgr2.loginDevice)
+	}
+
+	converted := mgr2.convertBridgeLoginStep(&bridgev2.LoginStep{
+		Type:         bridgev2.LoginStepTypeUserInput,
+		StepID:       "2fa",
+		Instructions: l10n.Unlocalized("Enter code"),
+		UserInputParams: &bridgev2.LoginUserInputParams{
+			CanCancel: true,
+			Fields: []bridgev2.LoginInputDataField{{
+				ID:   "code",
+				Name: l10n.Unlocalized("Code"),
+				Type: bridgev2.LoginInputFieldType2FACode,
+			}},
+		},
+	})
+	if converted.Type != "user_input" || !converted.CanCancel || len(converted.Fields) != 1 || converted.Fields[0].ID != "code" {
+		t.Fatalf("unexpected converted LoginStep: %+v", converted)
+	}
+}
+
+func TestBuildCircleAvatarPNG(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			src.Set(x, y, color.RGBA{R: 12, G: 132, B: 255, A: 255})
+		}
+	}
+	var inBuf bytes.Buffer
+	if err := png.Encode(&inBuf, src); err != nil {
+		t.Fatal(err)
+	}
+	outBytes, err := buildCircleAvatarPNG(inBuf.Bytes())
+	if err != nil {
+		t.Fatalf("buildCircleAvatarPNG failed: %v", err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(outBytes))
+	if err != nil {
+		t.Fatalf("png decode failed: %v", err)
+	}
+	if decoded.Bounds().Dx() != 96 || decoded.Bounds().Dy() != 96 {
+		t.Fatalf("expected 96x96 bounds, got %v", decoded.Bounds())
+	}
+	_, _, _, cornerA := decoded.At(0, 0).RGBA()
+	_, _, _, centerA := decoded.At(48, 48).RGBA()
+	if cornerA != 0 {
+		t.Fatalf("expected transparent corner, got alpha=%d", cornerA)
+	}
+	if centerA != 0xffff {
+		t.Fatalf("expected opaque center, got alpha=%d", centerA)
+	}
+}
+
+func TestMarkReadAndReactLocalToggle(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.userID = 77
+	mgr.threads[42] = &Thread{
+		ID:             42,
+		Name:           "Bob",
+		UnreadCount:    5,
+		LastActivityMs: 12345,
+	}
+	mgr.upsertMessageLocked(&Message{
+		ID:          "m1",
+		ThreadID:    42,
+		SenderID:    99,
+		Text:        "hello",
+		TimestampMs: 12345,
+	}, false)
+	mgr.mu.Unlock()
+
+	if err := mgr.MarkRead(t.Context(), 42); err != nil {
+		t.Fatalf("MarkRead failed: %v", err)
+	}
+	mgr.mu.RLock()
+	unread := mgr.threads[42].UnreadCount
+	mgr.mu.RUnlock()
+	if unread != 0 {
+		t.Fatalf("expected unread=0 after MarkRead, got %d", unread)
+	}
+
+	if err := mgr.React(t.Context(), 42, "m1", "❤️"); err != nil {
+		t.Fatalf("React add failed: %v", err)
+	}
+	mgr.mu.RLock()
+	gotEmoji := mgr.messages[42][0].Reactions["77"]
+	mgr.mu.RUnlock()
+	if gotEmoji != "❤️" {
+		t.Fatalf("expected ❤️ reaction, got %q", gotEmoji)
+	}
+
+	// Repeating the same emoji toggles it off
+	if err := mgr.React(t.Context(), 42, "m1", "❤️"); err != nil {
+		t.Fatalf("React toggle off failed: %v", err)
+	}
+	mgr.mu.RLock()
+	_, stillPresent := mgr.messages[42][0].Reactions["77"]
+	mgr.mu.RUnlock()
+	if stillPresent {
+		t.Fatalf("expected repeated emoji to toggle reaction off")
+	}
+}
+
+func TestReplyUnsendAndTypingLocal(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.userID = 77
+	mgr.threads[42] = &Thread{ID: 42, Name: "Bob", ThreadType: int64(table.ONE_TO_ONE)}
+	mgr.upsertMessageLocked(&Message{
+		ID:          "m1",
+		ThreadID:    42,
+		SenderID:    99,
+		SenderName:  "Bob",
+		Text:        "hello",
+		ImagePath:   "/tmp/img.png",
+		TimestampMs: 12345,
+	}, false)
+	mgr.mu.Unlock()
+
+	if err := mgr.SetTyping(t.Context(), 42, true); err != nil {
+		t.Fatalf("SetTyping offline failed: %v", err)
+	}
+	if err := mgr.Unsend(t.Context(), 42, "m1"); err != nil {
+		t.Fatalf("Unsend failed: %v", err)
+	}
+	mgr.mu.RLock()
+	unsent := mgr.messages[42][0]
+	mgr.mu.RUnlock()
+	if unsent.Kind != "unsent" || unsent.Text != "Message unsent" || unsent.ImagePath != "" {
+		t.Fatalf("expected unsent cleared message, got %+v", unsent)
+	}
+}
+
+func TestReadOutgoingMediaValidation(t *testing.T) {
+	if _, err := readOutgoingMedia(""); err == nil {
+		t.Fatal("expected error for empty path")
+	}
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "sample.png")
+	src := image.NewRGBA(image.Rect(0, 0, 12, 8))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgPath, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := readOutgoingMedia("file://" + imgPath)
+	if err != nil {
+		t.Fatalf("readOutgoingMedia failed: %v", err)
+	}
+	if !out.isImage || out.mimeType != "image/png" || out.width != 12 || out.height != 8 {
+		t.Fatalf("unexpected outgoing media metadata: %+v", out)
+	}
+
+	wrapped, err := wrapOutgoingE2EEMedia(out, whatsmeow.UploadResponse{
+		ObjectID:      "obj-123",
+		DirectPath:    "/v/t62.7118-24/abc",
+		FileSHA256:    []byte{1, 2, 3},
+		FileEncSHA256: []byte{4, 5, 6},
+		MediaKey:      []byte{7, 8, 9},
+	})
+	if err != nil {
+		t.Fatalf("wrapOutgoingE2EEMedia failed: %v", err)
+	}
+	imgContent, ok := wrapped.(*waConsumerApplication.ConsumerApplication_Content_ImageMessage)
+	if !ok || imgContent.ImageMessage == nil {
+		t.Fatalf("expected ImageMessage content, got %T", wrapped)
+	}
+	decoded, err := imgContent.ImageMessage.Decode()
+	if err != nil {
+		t.Fatalf("ImageMessage.Decode failed: %v", err)
+	}
+	anc := decoded.GetIntegral().GetTransport().GetAncillary()
+	if anc.GetObjectID() != "obj-123" || anc.GetThumbnail().GetThumbnailWidth() != 12 || anc.GetThumbnail().GetThumbnailHeight() != 8 {
+		t.Fatalf("missing E2EE ancillary objectID/thumbnail: %+v", anc)
+	}
+	if decoded.GetAncillary().GetWidth() != 12 || decoded.GetAncillary().GetHeight() != 8 {
+		t.Fatalf("unexpected image ancillary dimensions: %+v", decoded.GetAncillary())
+	}
+
+	oggPath := filepath.Join(dir, "voice_note.ogg")
+	if err := os.WriteFile(oggPath, []byte("OggS\x00\x02dummy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	voiceOut, err := readOutgoingMedia(oggPath)
+	if err != nil {
+		t.Fatalf("readOutgoingMedia ogg failed: %v", err)
+	}
+	voiceOut.isVoice = true
+	voiceOut.durationMS = 3400
+	wrappedVoice, err := wrapOutgoingE2EEMedia(voiceOut, whatsmeow.UploadResponse{
+		ObjectID:      "aud-789",
+		DirectPath:    "/v/t62.7117-24/voice",
+		FileSHA256:    []byte{1, 2, 3},
+		FileEncSHA256: []byte{4, 5, 6},
+		MediaKey:      []byte{7, 8, 9},
+	})
+	if err != nil {
+		t.Fatalf("wrapOutgoingE2EEMedia voice failed: %v", err)
+	}
+	audContent, ok := wrappedVoice.(*waConsumerApplication.ConsumerApplication_Content_AudioMessage)
+	if !ok || audContent.AudioMessage == nil {
+		t.Fatalf("expected AudioMessage content, got %T", wrappedVoice)
+	}
+	if !audContent.AudioMessage.GetPTT() {
+		t.Fatal("expected PTT=true on voice note AudioMessage")
+	}
+	decodedAud, err := audContent.AudioMessage.Decode()
+	if err != nil {
+		t.Fatalf("AudioMessage.Decode failed: %v", err)
+	}
+	if decodedAud.GetAncillary().GetSeconds() != 3 || decodedAud.GetIntegral().GetTransport().GetAncillary().GetObjectID() != "aud-789" {
+		t.Fatalf("unexpected voice ancillary: %+v / %+v", decodedAud.GetAncillary(), decodedAud.GetIntegral().GetTransport().GetAncillary())
+	}
+
+	mp4Path := filepath.Join(dir, "clip.mp4")
+	if err := os.WriteFile(mp4Path, []byte("ftypisom"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vidOut, err := readOutgoingMedia(mp4Path)
+	if err != nil || !vidOut.isVideo || vidOut.mimeType != "video/mp4" {
+		t.Fatalf("unexpected mp4 media: %+v err=%v", vidOut, err)
+	}
+	wrappedVid, err := wrapOutgoingE2EEMedia(vidOut, whatsmeow.UploadResponse{
+		ObjectID:      "vid-456",
+		DirectPath:    "/v/t62.7161-24/vid",
+		FileSHA256:    []byte{1, 2, 3},
+		FileEncSHA256: []byte{4, 5, 6},
+		MediaKey:      []byte{7, 8, 9},
+	})
+	if err != nil {
+		t.Fatalf("wrapOutgoingE2EEMedia video failed: %v", err)
+	}
+	if _, ok := wrappedVid.(*waConsumerApplication.ConsumerApplication_Content_VideoMessage); !ok {
+		t.Fatalf("expected VideoMessage content, got %T", wrappedVid)
+	}
+
+	for name, wantMime := range map[string]string{
+		"report.docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		"archive.zip": "application/zip",
+		"track.mp3":   "audio/mpeg",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("sample"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readOutgoingMedia(p)
+		if err != nil || got.mimeType != wantMime {
+			t.Fatalf("readOutgoingMedia(%s) = %+v err=%v, want mime %s", name, got, err, wantMime)
+		}
+	}
+
+	exePath := filepath.Join(dir, "installer.exe")
+	if err := os.WriteFile(exePath, []byte("MZ"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOutgoingMedia(exePath); err == nil {
+		t.Fatal("expected blocked executable extension error for .exe")
+	}
+}
+
+func TestIncomingTypingAndPresence(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.userID = 100
+	mgr.contacts[42] = "Bob"
+	mgr.threads[42] = &Thread{ID: 42, Name: "Bob", ThreadType: int64(table.ONE_TO_ONE)}
+
+	mgr.ingestTableLocked(&table.LSTable{
+		LSDeleteThenInsertContactPresence: []*table.LSDeleteThenInsertContactPresence{{
+			ContactId:             42,
+			Status:                2,
+			LastActiveTimestampMs: 1700000000000,
+			ExpirationTimestampMs: time.Now().Unix() + 300,
+		}},
+		LSUpdateTypingIndicator: []*table.LSUpdateTypingIndicator{{
+			ThreadKey: 42,
+			SenderId:  42,
+			IsTyping:  true,
+		}},
+	}, false)
+
+	online := mgr.threads[42].Online
+	lastActive := mgr.threads[42].LastActiveMs
+	evts := append([]Event(nil), mgr.events...)
+	mgr.mu.Unlock()
+
+	if !online || lastActive != 1700000000000 {
+		t.Fatalf("expected thread 42 online with lastActive=1700000000000, got online=%v lastActive=%d", online, lastActive)
+	}
+	var gotThreadUpdate, gotTyping bool
+	for _, ev := range evts {
+		if ev.Type == "thread_update" && ev.ThreadID == 42 && ev.Thread != nil && ev.Thread.Online {
+			gotThreadUpdate = true
+		}
+		if ev.Type == "typing" && ev.ThreadID == 42 && ev.Typing != nil && ev.Typing.IsTyping && ev.Typing.SenderName == "Bob" {
+			gotTyping = true
+		}
+	}
+	if !gotThreadUpdate || !gotTyping {
+		t.Fatalf("expected thread_update and typing events, got %+v", evts)
+	}
+
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(&table.LSTable{
+		LSDeleteThenInsertContactPresence: []*table.LSDeleteThenInsertContactPresence{{
+			ContactId:             42,
+			Status:                0,
+			LastActiveTimestampMs: 1700000060000,
+		}},
+	}, false)
+	onlineAfter := mgr.threads[42].Online
+	lastActiveAfter := mgr.threads[42].LastActiveMs
+	mgr.mu.Unlock()
+	if onlineAfter || lastActiveAfter != 1700000060000 {
+		t.Fatalf("expected thread 42 offline with updated lastActive=1700000060000, got online=%v lastActive=%d", onlineAfter, lastActiveAfter)
+	}
+}
+
+func TestCommunityMemberNameBackfill(t *testing.T) {
+	st := store.New(t.TempDir())
+	mgr := NewManager(st, zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.threads[9001] = &Thread{ID: 9001, Name: "BB10 Community", ThreadType: int64(table.COMMUNITY_GROUP)}
+	mgr.messages[9001] = []*Message{
+		{ID: "m1", ThreadID: 9001, SenderID: 1000123456, SenderName: "1000123456", Text: "hello"},
+	}
+	mgr.ingestTableLocked(&table.LSTable{
+		LSInsertCommunityMember: []*table.LSInsertCommunityMember{{
+			CommunityID: 9001,
+			ContactID:   1000123456,
+			Name:        "Nguyen Van A",
+		}},
+	}, false)
+	gotName := mgr.messages[9001][0].SenderName
+	mgr.mu.Unlock()
+	if gotName != "Nguyen Van A" {
+		t.Fatalf("expected backfilled community sender name, got %q", gotName)
+	}
+}

@@ -1,0 +1,428 @@
+#include "hub_integration.h"
+
+#include <bb/pim/unified/unified_data_source.h>
+
+#include <QByteArray>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QLatin1String>
+#include <QSettings>
+#include <QStringList>
+
+static const char *HUB_ICON_FILE        = "ic_hub.png";
+static const char *HUB_ICON_UNREAD_FILE = "ic_hub_unread.png";
+static const char *HUB_ICON_IN_UNREAD   = "ic_hub_in_unread.png";
+static const char *HUB_ICON_IN_READ     = "ic_hub_in_read.png";
+static const char *HUB_ICON_OUT_SENT    = "ic_hub_out_sent.png";
+static const char *HUB_ICON_OPEN        = "ic_hub_open.png";
+static const char *HUB_ICON_MARK_READ   = "ic_hub_mark_read.png";
+static const char *HUB_ICON_MARK_UNREAD = "ic_hub_mark_unread.png";
+
+static const char *HUB_SERVICE_URL   = "io.github.nhatu3rn.messengerbb10.hub";
+static const char *HUB_INVOKE_TARGET = "io.github.nhatu3rn.messengerbb10";
+static const char *HUB_MIME_TYPE     = "application/vnd.messenger10.hub.chat";
+static const long long HUB_CATEGORY_ID = 1;
+static const int HUB_SCHEMA_VERSION  = 1;
+
+static const unsigned int HUB_CONTEXT_STATE_READ   = 0x01;
+static const unsigned int HUB_CONTEXT_STATE_UNREAD = 0x02;
+
+const char *HubIntegration::ACTION_OPEN        = "bb.action.OPEN";
+const char *HubIntegration::ACTION_MARK_READ   = "bb.action.MARKREAD";
+const char *HubIntegration::ACTION_MARK_UNREAD = "bb.action.MARKUNREAD";
+const char *HubIntegration::ACTION_DELETE      = "bb.action.DELETE";
+
+extern char *__progname;
+
+static QString appIdFromHomePath()
+{
+    const QStringList parts = QDir::homePath().split(QLatin1Char('/'), QString::SkipEmptyParts);
+    if (parts.size() >= 2 && parts.last() == QLatin1String("data")) {
+        return parts.at(parts.size() - 2);
+    }
+    return QString::fromLatin1(__progname);
+}
+
+QString HubIntegration::publicAssetPath()
+{
+    return QString("/apps/%1/public/res_hub/").arg(appIdFromHomePath());
+}
+
+static int registerItemAction(void *udsHandle,
+                              long long accountId,
+                              const char *action,
+                              const char *target,
+                              const char *type,
+                              const char *mimeType,
+                              const char *icon,
+                              const char *title,
+                              unsigned int contextMask,
+                              uds_placement_type_t placement)
+{
+    uds_item_action_data_t *a = uds_item_action_data_create();
+    uds_item_action_data_set_action(a, action);
+    uds_item_action_data_set_target(a, target);
+    uds_item_action_data_set_type(a, type);
+    uds_item_action_data_set_title(a, title);
+    uds_item_action_data_set_image_source(a, icon);
+    uds_item_action_data_set_mime_type(a, mimeType);
+    uds_item_action_data_set_placement(a, placement);
+    uds_item_action_data_set_context_mask(a, contextMask);
+    int rc = uds_register_item_context_action(static_cast<uds_context_t>(udsHandle), accountId, a);
+    uds_item_action_data_destroy(a);
+    return rc;
+}
+
+static bool addHubCategory(void *udsHandle, long long accountId, long long categoryId, const char *name)
+{
+    uds_category_data_t *category = uds_category_data_create();
+    uds_category_data_set_id(category, categoryId);
+    uds_category_data_set_account_id(category, accountId);
+    uds_category_data_set_name(category, name);
+    uds_context_t ctx = static_cast<uds_context_t>(udsHandle);
+    int rc = uds_category_added(ctx, category);
+    if (rc != UDS_SUCCESS) {
+        rc = uds_category_updated(ctx, category);
+    }
+    uds_category_data_destroy(category);
+    return rc == UDS_SUCCESS;
+}
+
+HubIntegration::HubIntegration(QObject *parent)
+    : QObject(parent)
+    , m_udsHandle(0)
+    , m_ready(false)
+    , m_accountUnread(false)
+    , m_initAttempted(false)
+    , m_lastInitAttemptMs(0)
+{
+}
+
+HubIntegration::~HubIntegration()
+{
+    dropConnection();
+}
+
+void HubIntegration::dropConnection()
+{
+    if (m_udsHandle) {
+        uds_context_t h = static_cast<uds_context_t>(m_udsHandle);
+        uds_close(&h);
+        m_udsHandle = 0;
+    }
+    m_ready = false;
+    m_accountUnread = false;
+}
+
+bool HubIntegration::isReady() const
+{
+    return m_ready;
+}
+
+bool HubIntegration::init()
+{
+    if (m_ready) {
+        return true;
+    }
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_initAttempted && (nowMs - m_lastInitAttemptMs) < 15000) {
+        return false;
+    }
+    m_initAttempted = true;
+    m_lastInitAttemptMs = nowMs;
+    dropConnection();
+
+    uds_context_t handle = 0;
+    int rc = uds_init(&handle, false);
+    if (rc != UDS_SUCCESS || !handle) {
+        qWarning() << "[Hub] uds_init failed, rc=" << rc;
+        return false;
+    }
+    m_udsHandle = handle;
+
+    const QString assetPath = publicAssetPath();
+    rc = uds_register_client(m_udsHandle, HUB_SERVICE_URL, "", assetPath.toUtf8().constData());
+    if (rc != UDS_SUCCESS) {
+        qWarning() << "[Hub] uds_register_client failed, rc=" << rc;
+        dropConnection();
+        return false;
+    }
+
+    const int regStatus = uds_get_service_status(m_udsHandle);
+    QSettings settings("Nhatu3rn", "Messenger10");
+    settings.sync();
+    if (regStatus == UDS_REGISTRATION_EXISTS && settings.value("hubSchemaVer", 0).toInt() == HUB_SCHEMA_VERSION) {
+        m_ready = true;
+        qDebug() << "[Hub] reusing existing UDS account" << ACCOUNT_ID;
+        return true;
+    }
+
+    uds_account_data_t *account = uds_account_data_create();
+    uds_account_data_set_id(account, ACCOUNT_ID);
+    uds_account_data_set_name(account, "Messenger10");
+    uds_account_data_set_description(account, "Facebook Messenger");
+    uds_account_data_set_icon(account, HUB_ICON_FILE);
+    uds_account_data_set_target_name(account, HUB_INVOKE_TARGET);
+    uds_account_data_set_supports_compose(account, false);
+    uds_account_data_set_type(account, UDS_ACCOUNT_TYPE_IM);
+
+    bool rebuiltFresh = false;
+    rc = uds_account_updated(m_udsHandle, account);
+    if (rc != UDS_SUCCESS) {
+        uds_account_removed(m_udsHandle, ACCOUNT_ID);
+        rc = uds_account_added(m_udsHandle, account);
+        rebuiltFresh = (rc == UDS_SUCCESS);
+    }
+    uds_account_data_destroy(account);
+
+    if (rc != UDS_SUCCESS) {
+        qWarning() << "[Hub] account update/add failed, rc=" << rc;
+        dropConnection();
+        return false;
+    }
+
+    m_ready = true;
+    if (rebuiltFresh) {
+        settings.remove("hubItems");
+    }
+    settings.setValue("hubSchemaVer", HUB_SCHEMA_VERSION);
+    settings.sync();
+
+    addHubCategory(m_udsHandle, ACCOUNT_ID, HUB_CATEGORY_ID, "Messenger10");
+
+    registerItemAction(m_udsHandle, ACCOUNT_ID, ACTION_OPEN, HUB_INVOKE_TARGET,
+                       "application", HUB_MIME_TYPE, HUB_ICON_OPEN, "Open in Messenger10",
+                       HUB_CONTEXT_STATE_READ | HUB_CONTEXT_STATE_UNREAD, UDS_PLACEMENT_DEFAULT);
+    registerItemAction(m_udsHandle, ACCOUNT_ID, ACTION_MARK_READ, HUB_INVOKE_TARGET,
+                       "application", HUB_MIME_TYPE, HUB_ICON_MARK_READ, "Mark Read",
+                       HUB_CONTEXT_STATE_UNREAD, UDS_PLACEMENT_DEFAULT);
+    registerItemAction(m_udsHandle, ACCOUNT_ID, ACTION_MARK_UNREAD, HUB_INVOKE_TARGET,
+                       "application", HUB_MIME_TYPE, HUB_ICON_MARK_UNREAD, "Mark Unread",
+                       HUB_CONTEXT_STATE_READ, UDS_PLACEMENT_DEFAULT);
+
+    qDebug() << "[Hub] registered UDS account" << ACCOUNT_ID << "assets=" << assetPath;
+    return true;
+}
+
+void HubIntegration::setAccountUnread(bool unread)
+{
+    if (!m_ready || m_accountUnread == unread) {
+        return;
+    }
+    uds_account_data_t *account = uds_account_data_create();
+    uds_account_data_set_id(account, ACCOUNT_ID);
+    uds_account_data_set_name(account, "Messenger10");
+    uds_account_data_set_description(account, "Facebook Messenger");
+    uds_account_data_set_icon(account, unread ? HUB_ICON_UNREAD_FILE : HUB_ICON_FILE);
+    uds_account_data_set_target_name(account, HUB_INVOKE_TARGET);
+    uds_account_data_set_supports_compose(account, false);
+    uds_account_data_set_type(account, UDS_ACCOUNT_TYPE_IM);
+    const int rc = uds_account_updated(m_udsHandle, account);
+    uds_account_data_destroy(account);
+    if (rc == UDS_SUCCESS) {
+        m_accountUnread = unread;
+    }
+}
+
+bool HubIntegration::anyUnread() const
+{
+    for (QMap<QString, ThreadItemState>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it) {
+        if (it.value().unread > 0) {
+            return true;
+        }
+    }
+    QSettings s("Nhatu3rn", "Messenger10");
+    s.beginGroup("hubItems");
+    const QStringList ids = s.childGroups();
+    for (int i = 0; i < ids.size(); ++i) {
+        if (s.value(ids.at(i) + "/unread", 0).toInt() > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HubIntegration::ensureState(const QString &threadId)
+{
+    if (m_items.contains(threadId)) {
+        return true;
+    }
+    QSettings s("Nhatu3rn", "Messenger10");
+    s.beginGroup("hubItems");
+    s.beginGroup(threadId);
+    if (!s.contains("title")) {
+        return false;
+    }
+    ThreadItemState st;
+    st.title = s.value("title").toString();
+    st.preview = s.value("preview").toString();
+    st.timestampMs = s.value("ts").toLongLong();
+    st.outState = s.value("outState", -1).toInt();
+    st.unread = s.value("unread", 0).toInt();
+    st.total = s.value("total", qMax(st.unread, 1)).toInt();
+    m_items.insert(threadId, st);
+    return true;
+}
+
+void HubIntegration::saveState(const QString &threadId)
+{
+    if (!m_items.contains(threadId)) {
+        return;
+    }
+    const ThreadItemState &st = m_items[threadId];
+    QSettings s("Nhatu3rn", "Messenger10");
+    s.beginGroup("hubItems");
+    s.beginGroup(threadId);
+    s.setValue("title", st.title);
+    s.setValue("preview", st.preview);
+    s.setValue("ts", st.timestampMs);
+    s.setValue("outState", st.outState);
+    s.setValue("unread", st.unread);
+    s.setValue("total", st.total);
+    s.sync();
+}
+
+void HubIntegration::forgetState(const QString &threadId)
+{
+    QSettings s("Nhatu3rn", "Messenger10");
+    s.beginGroup("hubItems");
+    s.remove(threadId);
+    s.sync();
+    m_items.remove(threadId);
+}
+
+bool HubIntegration::submitInboxItem(const QString &threadId, const ThreadItemState &st, bool notify, bool allowAdd)
+{
+    const QByteArray idUtf8 = threadId.toUtf8();
+    const QByteArray titleUtf8 = st.title.toUtf8();
+    const QByteArray previewUtf8 = st.preview.toUtf8();
+
+    const char *icon = (st.unread > 0)
+        ? HUB_ICON_IN_UNREAD
+        : ((st.outState > 0) ? HUB_ICON_OUT_SENT : HUB_ICON_IN_READ);
+
+    uds_inbox_item_data_t *item = uds_inbox_item_data_create();
+    uds_inbox_item_data_set_account_id(item, ACCOUNT_ID);
+    uds_inbox_item_data_set_source_id(item, const_cast<char *>(idUtf8.constData()));
+    uds_inbox_item_data_set_name(item, titleUtf8.constData());
+    uds_inbox_item_data_set_description(item, previewUtf8.constData());
+    uds_inbox_item_data_set_icon(item, icon);
+    uds_inbox_item_data_set_mime_type(item, HUB_MIME_TYPE);
+    uds_inbox_item_data_set_category_id(item, HUB_CATEGORY_ID);
+    uds_inbox_item_data_set_timestamp(item, st.timestampMs);
+    uds_inbox_item_data_set_unread_count(item, st.unread);
+    uds_inbox_item_data_set_total_count(item, qMax(st.total, qMax(st.unread, 1)));
+    uds_inbox_item_data_set_context_state(item, st.unread > 0 ? HUB_CONTEXT_STATE_UNREAD : HUB_CONTEXT_STATE_READ);
+    uds_inbox_item_data_set_notification_state(item, notify);
+
+    int rc = uds_item_updated(m_udsHandle, item);
+    if (rc != UDS_SUCCESS && allowAdd) {
+        rc = uds_item_added(m_udsHandle, item);
+    }
+    uds_inbox_item_data_destroy(item);
+    return rc == UDS_SUCCESS;
+}
+
+bool HubIntegration::publishState(const QString &threadId, bool notify, bool allowAdd)
+{
+    if (!init() || !ensureState(threadId)) {
+        return false;
+    }
+    return submitInboxItem(threadId, m_items[threadId], notify, allowAdd);
+}
+
+bool HubIntegration::upsertThreadItem(const QString &threadId,
+                                      const QString &title,
+                                      const QString &preview,
+                                      qint64 timestampMs,
+                                      bool notify)
+{
+    if (threadId.isEmpty() || !init()) {
+        return false;
+    }
+    if (notify) {
+        setAccountUnread(true);
+    }
+    ensureState(threadId);
+    ThreadItemState st = m_items.value(threadId);
+    st.title = title;
+    st.preview = preview;
+    st.timestampMs = (timestampMs > 0) ? timestampMs : QDateTime::currentMSecsSinceEpoch();
+    st.outState = -1;
+    st.unread = st.unread + 1;
+    st.total = qMax(st.total + 1, st.unread);
+
+    if (!submitInboxItem(threadId, st, notify, true)) {
+        return false;
+    }
+    m_items[threadId] = st;
+    saveState(threadId);
+    return true;
+}
+
+void HubIntegration::markThreadRead(const QString &threadId)
+{
+    if (threadId.isEmpty() || !init() || !ensureState(threadId)) {
+        return;
+    }
+    if (m_items[threadId].unread == 0) {
+        return;
+    }
+    m_items[threadId].unread = 0;
+    saveState(threadId);
+    publishState(threadId, false, false);
+    if (!anyUnread()) {
+        setAccountUnread(false);
+    }
+}
+
+void HubIntegration::markThreadUnread(const QString &threadId)
+{
+    if (threadId.isEmpty() || !init() || !ensureState(threadId)) {
+        return;
+    }
+    if (m_items[threadId].unread < 1) {
+        m_items[threadId].unread = 1;
+    }
+    if (m_items[threadId].total < 1) {
+        m_items[threadId].total = 1;
+    }
+    setAccountUnread(true);
+    saveState(threadId);
+    publishState(threadId, false, true);
+}
+
+void HubIntegration::noteOutgoing(const QString &threadId, const QString &preview, qint64 timestampMs)
+{
+    if (!m_ready || threadId.isEmpty() || !ensureState(threadId)) {
+        return;
+    }
+    ThreadItemState &st = m_items[threadId];
+    if (!preview.isEmpty()) {
+        st.preview = preview;
+    }
+    st.timestampMs = (timestampMs > 0) ? timestampMs : QDateTime::currentMSecsSinceEpoch();
+    st.unread = 0;
+    st.outState = 1;
+    saveState(threadId);
+    publishState(threadId, false, false);
+    if (!anyUnread()) {
+        setAccountUnread(false);
+    }
+}
+
+void HubIntegration::removeThreadItem(const QString &threadId)
+{
+    if (threadId.isEmpty()) {
+        return;
+    }
+    if (m_ready) {
+        const QByteArray idUtf8 = threadId.toUtf8();
+        uds_item_removed(m_udsHandle, ACCOUNT_ID, const_cast<char *>(idUtf8.constData()));
+    }
+    forgetState(threadId);
+    if (!anyUnread()) {
+        setAccountUnread(false);
+    }
+}

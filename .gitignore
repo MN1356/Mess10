@@ -1,0 +1,10 @@
+.tools/
+build/
+data/
+.directory
+.DS_Store
+assets/.assets.index
+*.bar
+*.o
+moc/
+obj/

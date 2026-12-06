@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>io.github.nhatu3rn.messengerbb10</id>
+    <name>Messenger10</name>
+    <versionNumber>0.1.0</versionNumber>
+    <buildId>1</buildId>
+    <description>Native BlackBerry 10 Messenger client powered by Go messagix daemon.</description>
+    <author>Nhatu3rn</author>
+    <icon>
+        <image>icon-86.png</image>
+        <image>icon-90.png</image>
+        <image>icon-96.png</image>
+        <image>icon-110.png</image>
+        <image>icon-144.png</image>
+    </icon>
+
+    <initialWindow>
+        <autoOrients>false</autoOrients>
+        <aspectRatio>portrait</aspectRatio>
+        <systemChrome>none</systemChrome>
+    </initialWindow>
+
+    <configuration name="Device-Release">
+        <platformArchitecture>armle-v7</platformArchitecture>
+        <asset path="build/app-ui/app/messenger10" entry="true" type="Qnx/Elf">messenger10</asset>
+        <asset path="build/messenger-daemon-qnx-arm" type="Qnx/Elf">messenger-daemon</asset>
+        <asset path="lib/libq10dsp.so" type="Qnx/Elf">lib/libq10dsp.so</asset>
+    </configuration>
+
+    <asset path="assets">assets</asset>
+    <asset path="res_hub" public="true">res_hub</asset>
+    <asset path="icon-86.png">icon-86.png</asset>
+    <asset path="icon-90.png">icon-90.png</asset>
+    <asset path="icon-96.png">icon-96.png</asset>
+    <asset path="icon-110.png">icon-110.png</asset>
+    <asset path="icon-144.png">icon-144.png</asset>
+    <asset path="splash-720x720.png">splash-720x720.png</asset>
+    <asset path="splash-720x1280.png">splash-720x1280.png</asset>
+    <asset path="splash-768x1280.png">splash-768x1280.png</asset>
+    <asset path="splash-1440x1440.png">splash-1440x1440.png</asset>
+
+    <splashScreens>
+        <image>splash-720x720.png</image>
+        <image>splash-720x1280.png</image>
+        <image>splash-768x1280.png</image>
+        <image>splash-1440x1440.png</image>
+    </splashScreens>
+
+    <permission system="true">run_native</permission>
+    <permission>access_internet</permission>
+    <permission>access_shared</permission>
+    <permission>run_when_backgrounded</permission>
+    <permission>play_audio</permission>
+    <permission>record_audio</permission>
+    <permission>use_camera</permission>
+    <permission>access_location_services</permission>
+    <permission>post_notification</permission>
+    <permission>access_notify_settings_control</permission>
+    <permission>access_led_control</permission>
+    <permission>access_pimdomain_messages</permission>
+    <permission system="true">_sys_access_pim_unified</permission>
+
+    <invoke-target id="io.github.nhatu3rn.messengerbb10">
+        <invoke-target-type>application</invoke-target-type>
+        <filter>
+            <action>bb.action.OPEN</action>
+            <action>bb.action.VIEW</action>
+            <action>bb.action.MARKREAD</action>
+            <action>bb.action.MARKUNREAD</action>
+            <action>bb.action.DELETE</action>
+            <mime-type>application/vnd.messenger10.hub.chat</mime-type>
+            <property var="uris" value="pim:application/vnd.messenger10.hub.chat"/>
+        </filter>
+        <filter>
+            <action>bb.action.OPEN</action>
+            <mime-type>text/plain</mime-type>
+        </filter>
+        <filter>
+            <action>bb.action.SHARE</action>
+            <mime-type>*</mime-type>
+            <property var="uris" value="file://"/>
+        </filter>
+        <filter>
+            <action>bb.action.SHARE</action>
+            <mime-type>filelist/*</mime-type>
+            <property var="uris" value="list://"/>
+        </filter>
+        <filter>
+            <action>bb.action.SHARE</action>
+            <mime-type>text/plain</mime-type>
+            <property var="uris" value="data://local"/>
+        </filter>
+    </invoke-target>
+
+    <env var="LD_LIBRARY_PATH" value="app/native/lib:/usr/lib/qt4/lib"/>
+    <env var="SSL_CERT_FILE" value="app/native/assets/cacert.pem"/>
+    <env var="CASCADES_THEME" value="dark?primaryColor=0x0084FF&amp;primaryBase=0x0066CC"/>
+</qnx>
