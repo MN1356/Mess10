@@ -262,7 +262,7 @@ func (m *Manager) completeNativeSession(
 		m.logger.Warn().Err(err).Msg("Retrying MessengerLite login on messenger.com after HTTP 500")
 		err = m.loginWithSession(ctx, types.Messenger, cookieMap, ns, cloneLoginDevice(dev), true)
 	}
-	return err
+	return formatNativeLoginErr(err)
 }
 
 func (m *Manager) convertBridgeLoginStep(step *bridgev2.LoginStep) *NativeLoginStep {
@@ -380,8 +380,14 @@ func formatNativeLoginErr(err error) error {
 		return nil
 	}
 	var cpErr bloks.CheckpointError
-	if errors.As(err, &cpErr) {
-		return fmt.Errorf("Facebook security checkpoint required: please open Facebook in browser and approve this login (%w)", err)
+	if errors.As(err, &cpErr) || errors.Is(err, httpclient.ErrCheckpointRequired) {
+		return fmt.Errorf("Facebook security checkpoint required: open Facebook in a browser to approve this login, or sign in via Cookies (%w)", err)
+	}
+	if errors.Is(err, httpclient.ErrChallengeRequired) || errors.Is(err, httpclient.ErrConsentRequired) {
+		return fmt.Errorf("Facebook verification required in browser: confirm your account on Facebook first or sign in via Cookies (%w)", err)
+	}
+	if errors.Is(err, httpclient.ErrTokenInvalidated) {
+		return fmt.Errorf("Facebook invalidated this login session; approve on Facebook or sign in via Cookies (%w)", err)
 	}
 	if bloks.IsRateLimitError(err) || errors.Is(err, httpclient.ErrRateLimited) {
 		return fmt.Errorf("Facebook rate limited login attempts; try again later (%w)", err)

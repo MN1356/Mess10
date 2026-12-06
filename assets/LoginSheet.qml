@@ -176,6 +176,16 @@ Sheet {
                         orientation: LayoutOrientation.TopToBottom
                     }
 
+                    Label {
+                        text: "Tip: If Facebook flags new device logins on your account, use the Cookies tab instead."
+                        multiline: true
+                        bottomMargin: 8
+                        textStyle {
+                            fontSize: FontSize.XXSmall
+                            color: Color.create(backend.secondaryText)
+                        }
+                    }
+
                     Container {
                         visible: backend.nativeInstructions.length > 0
                         bottomPadding: 12

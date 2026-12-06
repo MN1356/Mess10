@@ -597,6 +597,9 @@ func (m *Manager) loginWithSession(
 
 	cli := messagix.NewClient(c, m.logger.With().Str("component", "messagix").Logger(), &messagix.Config{})
 	cli.SetEventHandler(m.handleEvent)
+	if loginDevice != nil && loginDevice.USDID != "" && cli.GetHTTP() != nil {
+		cli.GetHTTP().USDID = loginDevice.USDID
+	}
 	if cli.MessengerLite != nil {
 		if loginDevice != nil {
 			cli.MessengerLite.SetLoginDevice(loginDevice)

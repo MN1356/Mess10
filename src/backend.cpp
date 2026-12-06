@@ -614,9 +614,15 @@ void Backend::loginBundle(const QString &xs, const QString &cUser, const QString
 
 void Backend::resetNativeLogin()
 {
+    bool wasWaitingOrPending = (m_nativeReply != 0) || (m_nativeStepType == "display_and_wait");
     if (m_nativeReply) {
         m_nativeReply->abort();
         m_nativeReply = 0;
+    }
+    setBusy(false);
+    if (wasWaitingOrPending && m_daemonReady) {
+        QNetworkReply *cancelReply = postJson("/login/native/cancel", QVariantMap());
+        connect(cancelReply, SIGNAL(finished()), cancelReply, SLOT(deleteLater()));
     }
     m_nativeStepType.clear();
     m_nativeStepId.clear();
@@ -666,6 +672,9 @@ void Backend::submitNativeLogin(const QVariantMap &inputs, const QString &cookie
     if (!m_daemonReady) {
         m_lastError = "Local engine is still starting";
         emit stateChanged();
+        return;
+    }
+    if (m_nativeReply) {
         return;
     }
     m_lastError.clear();
