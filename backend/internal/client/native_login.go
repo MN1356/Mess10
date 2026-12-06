@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -42,7 +44,7 @@ type NativeLoginStep struct {
 }
 
 // StartNativeLogin begins a MessengerLite Bloks login session (defaulting to Messenger Android).
-func (m *Manager) StartNativeLogin(ctx context.Context, platformName string) (*NativeLoginStep, error) {
+func (m *Manager) StartNativeLogin(_ context.Context, platformName string) (*NativeLoginStep, error) {
 	plat := parseNativePlatform(platformName)
 
 	m.nativeLoginMu.Lock()
@@ -60,8 +62,9 @@ func (m *Manager) StartNativeLogin(ctx context.Context, platformName string) (*N
 	}
 	m.nativeLoginCli = cli
 	m.nativeLoginPlat = plat
+	m.ensureNativeLoginCtxLocked()
 
-	return m.runNativeLoginStepLocked(ctx, cli, plat, nil)
+	return m.runNativeLoginStepLocked(cli, plat, nil)
 }
 
 // SubmitNativeLogin submits user input (or cookie fallback) to advance the active native login flow.
@@ -79,11 +82,11 @@ func (m *Manager) SubmitNativeLogin(ctx context.Context, inputs map[string]strin
 	for k, v := range inputs {
 		clean[k] = v
 	}
-	return m.runNativeLoginStepLocked(ctx, m.nativeLoginCli, m.nativeLoginPlat, clean)
+	return m.runNativeLoginStepLocked(m.nativeLoginCli, m.nativeLoginPlat, clean)
 }
 
 // CancelNativeLogin cancels a pending wait step or steps back in the Bloks flow.
-func (m *Manager) CancelNativeLogin(ctx context.Context) (*NativeLoginStep, error) {
+func (m *Manager) CancelNativeLogin(_ context.Context) (*NativeLoginStep, error) {
 	m.mu.Lock()
 	cancel := m.nativeLoginCancel
 	m.mu.Unlock()
@@ -96,16 +99,31 @@ func (m *Manager) CancelNativeLogin(ctx context.Context) (*NativeLoginStep, erro
 	if m.nativeLoginCli == nil || m.nativeLoginCli.MessengerLite == nil {
 		return nil, fmt.Errorf("%w: native login session is not active", ErrBadInput)
 	}
-	if err := m.nativeLoginCli.MessengerLite.CancelLoginStep(ctx); err != nil {
+	m.mu.Lock()
+	m.nativeLoginCtx = nil
+	m.nativeLoginCancel = nil
+	m.mu.Unlock()
+	stepCtx := m.ensureNativeLoginCtxLocked()
+	if err := m.nativeLoginCli.MessengerLite.CancelLoginStep(stepCtx); err != nil {
 		m.resetNativeLoginLocked()
 		return nil, formatNativeLoginErr(err)
 	}
-	return m.runNativeLoginStepLocked(ctx, m.nativeLoginCli, m.nativeLoginPlat, nil)
+	return m.runNativeLoginStepLocked(m.nativeLoginCli, m.nativeLoginPlat, nil)
+}
+
+func (m *Manager) ensureNativeLoginCtxLocked() context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.nativeLoginCtx == nil || m.nativeLoginCtx.Err() != nil {
+		m.nativeLoginCtx, m.nativeLoginCancel = context.WithCancelCause(context.Background())
+	}
+	return m.nativeLoginCtx
 }
 
 func (m *Manager) resetNativeLoginLocked() {
 	m.mu.Lock()
 	cancel := m.nativeLoginCancel
+	m.nativeLoginCtx = nil
 	m.nativeLoginCancel = nil
 	m.mu.Unlock()
 	if cancel != nil {
@@ -148,6 +166,7 @@ func (m *Manager) submitNativeCookieFallback(ctx context.Context, raw string) (*
 			m.mu.Lock()
 			m.loginDevice = cloneLoginDevice(dev)
 			m.mu.Unlock()
+			m.saveKnownLoginDevice(dev)
 			if connErr := m.completeNativeSession(ctx, types.MessengerLiteAndroid, nativeCookies, nativeSession, dev); connErr != nil {
 				return nil, connErr
 			}
@@ -171,21 +190,13 @@ func (m *Manager) submitNativeCookieFallback(ctx context.Context, raw string) (*
 }
 
 func (m *Manager) runNativeLoginStepLocked(
-	ctx context.Context,
 	cli *messagix.Client,
 	plat types.Platform,
 	inputs map[string]string,
 ) (*NativeLoginStep, error) {
-	stepCtx, cancel := context.WithCancelCause(ctx)
-	m.mu.Lock()
-	m.nativeLoginCancel = cancel
-	m.mu.Unlock()
-	defer func() {
-		cancel(nil)
-		m.mu.Lock()
-		m.nativeLoginCancel = nil
-		m.mu.Unlock()
-	}()
+	// Keep one long-lived session context across /login/native/{start,step} calls so
+	// Bloks AFAD polling callbacks captured during credential submission stay alive.
+	stepCtx := m.ensureNativeLoginCtxLocked()
 
 	step, newCookies, err := cli.MessengerLite.DoLoginSteps(stepCtx, inputs)
 	dev := cli.MessengerLite.GetLoginDevice()
@@ -193,6 +204,7 @@ func (m *Manager) runNativeLoginStepLocked(
 		m.mu.Lock()
 		m.loginDevice = cloneLoginDevice(&dev)
 		m.mu.Unlock()
+		m.saveKnownLoginDevice(&dev)
 	}
 
 	if err != nil {
@@ -216,7 +228,7 @@ func (m *Manager) runNativeLoginStepLocked(
 	}
 
 	ns := cli.MessengerLite.GetNativeSession()
-	if err := m.completeNativeSession(ctx, plat, newCookies, ns, &dev); err != nil {
+	if err := m.completeNativeSession(stepCtx, plat, newCookies, ns, &dev); err != nil {
 		return nil, err
 	}
 	m.resetNativeLoginLocked()
@@ -298,12 +310,35 @@ func (m *Manager) convertBridgeLoginStep(step *bridgev2.LoginStep) *NativeLoginS
 	return out
 }
 
+func (m *Manager) loginDevicePath() string {
+	return filepath.Join(m.store.Dir(), "login_device.json")
+}
+
+func (m *Manager) saveKnownLoginDevice(dev *types.MessengerLoginDevice) {
+	if dev == nil || dev.DeviceID == uuid.Nil {
+		return
+	}
+	data, err := json.Marshal(dev)
+	if err != nil {
+		return
+	}
+	path := m.loginDevicePath()
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	_ = os.WriteFile(path, data, 0o600)
+}
+
 func (m *Manager) loadKnownLoginDevice() *types.MessengerLoginDevice {
 	m.mu.RLock()
 	ld := cloneLoginDevice(m.loginDevice)
 	m.mu.RUnlock()
 	if ld != nil && ld.DeviceID != uuid.Nil {
 		return ld
+	}
+	if data, err := os.ReadFile(m.loginDevicePath()); err == nil && len(data) > 0 {
+		var parsed types.MessengerLoginDevice
+		if json.Unmarshal(data, &parsed) == nil && parsed.DeviceID != uuid.Nil {
+			return &parsed
+		}
 	}
 	st, err := m.store.Load()
 	if err == nil && st != nil && len(st.LoginDevice) > 0 {

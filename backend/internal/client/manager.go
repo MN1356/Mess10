@@ -183,6 +183,7 @@ type Manager struct {
 	nativeLoginMu     sync.Mutex
 	nativeLoginCli    *messagix.Client
 	nativeLoginPlat   types.Platform
+	nativeLoginCtx    context.Context
 	nativeLoginCancel context.CancelCauseFunc
 	historyDevice     *securehistory.Device
 	historyStatus  string
@@ -695,7 +696,6 @@ func (m *Manager) Logout() error {
 	m.e2eeConnected = false
 	m.platform = types.Unset
 	m.nativeSession = nil
-	m.loginDevice = nil
 	m.historyDevice = nil
 	m.historyStatus = ""
 	m.userID = 0
@@ -731,6 +731,14 @@ func (m *Manager) Logout() error {
 func (m *Manager) Close() {
 	m.persistCacheSnapshot()
 	m.syncCookiesIfChanged()
+	m.mu.Lock()
+	nativeCancel := m.nativeLoginCancel
+	m.nativeLoginCtx = nil
+	m.nativeLoginCancel = nil
+	m.mu.Unlock()
+	if nativeCancel != nil {
+		nativeCancel(errors.New("daemon shutting down"))
+	}
 	m.disconnectCurrent()
 }
 

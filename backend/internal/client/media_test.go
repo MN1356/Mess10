@@ -856,3 +856,44 @@ func TestResolveCallerNameAcrossWAThreadMap(t *testing.T) {
 		t.Fatalf("expected reverse mapped contact name %q, got %q", "Bob FB", got)
 	}
 }
+
+func TestLoginDevicePersistsAcrossLogoutAndSessionCtxStaysAlive(t *testing.T) {
+	dir := t.TempDir()
+	st := store.New(dir)
+	mgr := NewManager(st, zerolog.Nop(), nil)
+
+	devID := uuid.New()
+	famID := uuid.New()
+	dev := &types.MessengerLoginDevice{
+		DeviceID:       devID,
+		FamilyDeviceID: famID,
+		MachineID:      "mach-stable",
+	}
+	mgr.saveKnownLoginDevice(dev)
+	mgr.mu.Lock()
+	mgr.loginDevice = cloneLoginDevice(dev)
+	mgr.mu.Unlock()
+
+	if err := mgr.Logout(); err != nil {
+		t.Fatalf("Logout failed: %v", err)
+	}
+
+	mgr2 := NewManager(store.New(dir), zerolog.Nop(), nil)
+	restored := mgr2.loadKnownLoginDevice()
+	if restored == nil || restored.DeviceID != devID || restored.MachineID != "mach-stable" {
+		t.Fatalf("expected login device to persist across logout, got %+v", restored)
+	}
+
+	mgr2.nativeLoginMu.Lock()
+	ctx1 := mgr2.ensureNativeLoginCtxLocked()
+	ctx2 := mgr2.ensureNativeLoginCtxLocked()
+	if ctx1 != ctx2 || ctx1.Err() != nil {
+		mgr2.nativeLoginMu.Unlock()
+		t.Fatalf("expected reused live session context across calls")
+	}
+	mgr2.resetNativeLoginLocked()
+	mgr2.nativeLoginMu.Unlock()
+	if ctx1.Err() == nil {
+		t.Fatalf("expected session context to be canceled after resetNativeLoginLocked")
+	}
+}
