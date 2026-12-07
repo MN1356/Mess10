@@ -462,7 +462,7 @@ const LangEntry kEntries[] = {
      "Sign in to Facebook", "Đăng nhập Facebook", "Iniciar sesión en Facebook", "Connexion à Facebook", "Bei Facebook anmelden", "Entrar no Facebook", "Zaloguj się do Facebooka",
      "Masuk ke Facebook", "Войти в Facebook", "登录 Facebook", "Facebook にログイン", "Facebook 로그인"},
     {"tabPassword",
-     "Email / Pass", "Email / Mật khẩu", "Correo / Clave", "E-mail / Mot de passe", "E-Mail / Passwort", "E-mail / Senha", "E-mail / Hasło",
+     "Email / Password", "Email / Mật khẩu", "Correo / Clave", "E-mail / Mot de passe", "E-Mail / Passwort", "E-mail / Senha", "E-mail / Hasło",
      "Email / Sandi", "Эл. почта / Пароль", "邮箱 / 密码", "メール / パス", "이메일 / 비밀번호"},
     {"tabCookies",
      "Cookies", "Cookies", "Cookies", "Cookies", "Cookies", "Cookies", "Cookies",
