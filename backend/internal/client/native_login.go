@@ -142,6 +142,50 @@ func (m *Manager) resetNativeLoginLocked() {
 	m.nativeLoginPlat = types.Unset
 }
 
+func (m *Manager) tryExchangeCookiesForNative(ctx context.Context, cli *messagix.Client, parsed map[string]string) bool {
+	if cli == nil {
+		cli = messagix.NewClient(
+			&cookies.Cookies{Platform: types.MessengerLiteAndroid},
+			m.logger.With().Str("component", "messagix-exchange").Logger(),
+			&messagix.Config{},
+		)
+	}
+	if cli == nil || cli.MessengerLite == nil {
+		return false
+	}
+
+	webCookies := &cookies.Cookies{Platform: types.Facebook}
+	webMap := make(map[cookies.MetaCookieName]string, len(parsed))
+	for k, v := range parsed {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			webMap[cookies.MetaCookieName(k)] = trimmed
+		}
+	}
+	webCookies.UpdateValues(webMap)
+
+	dev := &types.MessengerLoginDevice{}
+	if known := m.loadKnownLoginDevice(); known != nil {
+		*dev = *known
+	}
+	nativeCookies, nativeSession, err := cli.MessengerLite.ExchangeCookiesForNativeSession(ctx, webCookies, dev)
+	if err != nil || nativeCookies == nil {
+		m.logger.Warn().Err(err).Msg("Cookie-to-native exchange failed, falling back to web session")
+		return false
+	}
+
+	m.mu.Lock()
+	m.loginDevice = cloneLoginDevice(dev)
+	m.mu.Unlock()
+	m.saveKnownLoginDevice(dev)
+
+	if connErr := m.completeNativeSession(ctx, types.MessengerLiteAndroid, nativeCookies, nativeSession, dev); connErr != nil {
+		m.logger.Warn().Err(connErr).Msg("Exchanged native session connect failed, falling back to web session")
+		return false
+	}
+	m.logger.Info().Msg("Cookie-to-native exchange succeeded; using independent NativeSession")
+	return true
+}
+
 func (m *Manager) submitNativeCookieFallback(ctx context.Context, raw string) (*NativeLoginStep, error) {
 	parsed := ParseCookieBundle(raw)
 	if parsed[string(cookies.FBCookieXS)] == "" ||
@@ -158,39 +202,12 @@ func (m *Manager) submitNativeCookieFallback(ctx context.Context, raw string) (*
 	if plat == types.Unset {
 		plat = types.MessengerLiteAndroid
 	}
-	if cli != nil && cli.MessengerLite != nil {
-		webCookies := &cookies.Cookies{Platform: types.Facebook}
-		webMap := make(map[cookies.MetaCookieName]string, len(parsed))
-		for k, v := range parsed {
-			webMap[cookies.MetaCookieName(k)] = v
+	if !m.tryExchangeCookiesForNative(ctx, cli, parsed) {
+		if err := m.loginWithCookieMap(ctx, parsed, true); err != nil {
+			return nil, err
 		}
-		webCookies.UpdateValues(webMap)
-
-		dev := &types.MessengerLoginDevice{}
-		if known := m.loadKnownLoginDevice(); known != nil {
-			*dev = *known
-		}
-		nativeCookies, nativeSession, err := cli.MessengerLite.ExchangeCookiesForNativeSession(ctx, webCookies, dev)
-		if err == nil && nativeCookies != nil {
-			m.mu.Lock()
-			m.loginDevice = cloneLoginDevice(dev)
-			m.mu.Unlock()
-			m.saveKnownLoginDevice(dev)
-			if connErr := m.completeNativeSession(ctx, types.MessengerLiteAndroid, nativeCookies, nativeSession, dev); connErr != nil {
-				return nil, connErr
-			}
-			m.nativeLoginMu.Lock()
-			m.resetNativeLoginLocked()
-			m.nativeLoginMu.Unlock()
-			st := m.Status()
-			return &NativeLoginStep{Completed: true, Type: "complete", Status: &st}, nil
-		}
-		m.logger.Warn().Err(err).Msg("Cookie-to-native exchange failed, falling back to web session")
 	}
 
-	if err := m.loginWithCookieMap(ctx, parsed, true); err != nil {
-		return nil, err
-	}
 	m.nativeLoginMu.Lock()
 	m.resetNativeLoginLocked()
 	m.nativeLoginMu.Unlock()

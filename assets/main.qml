@@ -3,6 +3,7 @@ import bb.system 1.2
 
 NavigationPane {
     id: nav
+    property variant emojiStyle: emojiFontDef.style
 
     Menu.definition: MenuDefinition {
         helpAction: HelpActionItem {
@@ -131,6 +132,7 @@ NavigationPane {
             }
             backend.openThread(tid, tname, enc);
             var page = chatPageDef.createObject();
+            page.emojiStyle = nav.emojiStyle;
             page.boundThreadId = tid;
             page.backRequested.connect(rootPage.popChat);
             nav.push(page);
@@ -407,6 +409,7 @@ NavigationPane {
 
                 ListView {
                     id: threadList
+                    property variant emojiStyle: nav.emojiStyle
                     horizontalAlignment: HorizontalAlignment.Fill
                     verticalAlignment: VerticalAlignment.Fill
                     dataModel: backend.threadsModel
@@ -415,6 +418,7 @@ NavigationPane {
                         ListItemComponent {
                             type: ""
                             Container {
+                                id: threadRow
                                 horizontalAlignment: HorizontalAlignment.Fill
                                 preferredHeight: backend.compactMode ? ui.du(9.4) : ui.du(15.6)
                                 minHeight: backend.compactMode ? ui.du(9.4) : ui.du(15.6)
@@ -536,7 +540,7 @@ NavigationPane {
                                                     spaceQuota: 1
                                                 }
                                                 textStyle {
-                                                    base: SystemDefaults.TextStyles.TitleText
+                                                    base: threadRow.ListItem.view.emojiStyle
                                                     fontSize: backend.compactMode ? FontSize.Small : FontSize.Default
                                                     fontWeight: ListItemData.unread_count > 0 ? FontWeight.Bold : FontWeight.Normal
                                                     color: Color.create(backend.primaryText)
@@ -587,7 +591,7 @@ NavigationPane {
                                                     spaceQuota: 1
                                                 }
                                                 textStyle {
-                                                    base: SystemDefaults.TextStyles.SubtitleText
+                                                    base: threadRow.ListItem.view.emojiStyle
                                                     fontSize: backend.compactMode ? FontSize.XSmall : FontSize.Small
                                                     fontWeight: ListItemData.unread_count > 0 ? FontWeight.Bold : FontWeight.Normal
                                                     color: ListItemData.unread_count > 0 ? Color.create(backend.primaryText) : Color.create(backend.secondaryText)
@@ -646,6 +650,7 @@ NavigationPane {
                         if (item) {
                             backend.openThread(item.id, item.name, item.encrypted);
                             var page = chatPageDef.createObject();
+                            page.emojiStyle = nav.emojiStyle;
                             page.boundThreadId = item.id;
                             page.backRequested.connect(rootPage.popChat);
                             nav.push(page);
@@ -736,6 +741,14 @@ NavigationPane {
         ComponentDefinition {
             id: aboutSheetDef
             source: "AboutSheet.qml"
+        },
+        TextStyleDefinition {
+            id: emojiFontDef
+            fontFamily: "MessengerEmoji, sans-serif"
+            rules: FontFaceRule {
+                source: "asset:///fonts/MessengerEmoji.ttf"
+                fontFamily: "MessengerEmoji"
+            }
         }
     ]
 }

@@ -32,6 +32,8 @@ import (
 
 type activeCallState struct {
 	info           CallEvent
+	threadID       int64
+	connectedAt    time.Time
 	pc             *webrtc.PeerConnection
 	keys           *RTCCallKeys
 	e2ee           *callE2EESession
@@ -132,7 +134,7 @@ func (m *Manager) StartCall(ctx context.Context, threadID int64, callType string
 		CallerName:   peerName,
 		E2eeRequired: true,
 	}
-	active := &activeCallState{info: info, seq: -1}
+	active := &activeCallState{info: info, threadID: threadID, seq: -1}
 	m.activeCall = active
 	m.pushEventLocked(Event{Type: "call", Call: &info})
 	m.mu.Unlock()
@@ -480,6 +482,9 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 		info.State = "calling"
 	} else {
 		info.State = "connected"
+		if active.connectedAt.IsZero() {
+			active.connectedAt = time.Now()
+		}
 	}
 
 	m.mu.Lock()
@@ -568,6 +573,7 @@ func (m *Manager) HangupCall(ctx context.Context) error {
 	sessionID := m.rtcSessionID
 	userID := m.userID
 	if active != nil {
+		m.recordCompletedCallLocked(active)
 		ended := active.info
 		ended.State = "ended"
 		m.pushEventLocked(Event{Type: "call", Call: &ended})

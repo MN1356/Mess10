@@ -160,18 +160,6 @@ Sheet {
                     }
 
                     Label {
-                        text: backend.i18n.aboutCreditAuthor
-                        multiline: true
-                        topMargin: 0
-                        bottomMargin: ui.du(0.8)
-                        textStyle {
-                            base: SystemDefaults.TextStyles.SmallText
-                            lineHeight: 1.25
-                            color: Color.create(backend.primaryText)
-                        }
-                    }
-
-                    Label {
                         text: backend.i18n.aboutCreditMeta
                         multiline: true
                         topMargin: 0

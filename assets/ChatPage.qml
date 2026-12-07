@@ -19,6 +19,8 @@ Page {
     property string reactTargetKind: ""
     property bool reactExpanded: false
     property bool attachMenuOpen: false
+    property bool emojiPickerOpen: false
+    property variant emojiStyle
 
     signal backRequested()
 
@@ -90,6 +92,7 @@ Page {
 
     function openThreadInfo() {
         var sheet = threadInfoSheetDef.createObject();
+        sheet.emojiStyle = chatPage.emojiStyle;
         sheet.unlockPinRequested.connect(chatPage.openPin);
         sheet.openImageRequested.connect(chatPage.openImage);
         sheet.open();
@@ -105,6 +108,7 @@ Page {
     }
 
     function submitText() {
+        chatPage.emojiPickerOpen = false;
         var val = chatPage.draftText.length > 0 ? chatPage.draftText : composer.text;
         if (val && val.trim().length > 0 && backend.connected) {
             backend.sendMessage(val);
@@ -322,7 +326,8 @@ Page {
                             bottomMargin: 0
                             verticalAlignment: VerticalAlignment.Center
                             textStyle {
-                                base: SystemDefaults.TextStyles.TitleText
+                                base: chatPage.emojiStyle
+                                fontSize: FontSize.Large
                                 fontWeight: FontWeight.Bold
                                 color: Color.create(backend.primaryText)
                             }
@@ -517,6 +522,7 @@ Page {
 
         ListView {
             id: msgList
+            property variant emojiStyle: chatPage.emojiStyle
             horizontalAlignment: HorizontalAlignment.Fill
             layoutProperties: StackLayoutProperties {
                 spaceQuota: 1
@@ -824,6 +830,7 @@ Page {
                                             text: ListItemData.reply_to_text
                                             textFormat: TextFormat.Plain
                                             textStyle {
+                                                base: msgRow.ListItem.view.emojiStyle
                                                 fontSize: FontSize.XSmall
                                                 color: Color.create(ListItemData.is_self ? "#FFFFFF" : backend.incomingText)
                                             }
@@ -975,7 +982,7 @@ Page {
                                         topMargin: 0
                                         bottomMargin: 0
                                         textStyle {
-                                            base: SystemDefaults.TextStyles.BodyText
+                                            base: msgRow.ListItem.view.emojiStyle
                                             fontSize: FontSize.Default
                                             color: Color.create(ListItemData.is_self ? "#FFFFFF" : backend.incomingText)
                                         }
@@ -1100,6 +1107,7 @@ Page {
                                             text: ListItemData.reactionsText
                                             textFormat: TextFormat.Plain
                                             textStyle {
+                                                base: msgRow.ListItem.view.emojiStyle
                                                 fontSize: FontSize.XSmall
                                                 color: Color.create(ListItemData.is_self ? "#FFFFFF" : backend.incomingText)
                                             }
@@ -1225,6 +1233,7 @@ Page {
                     text: backend.replyToText
                     textFormat: TextFormat.Plain
                     textStyle {
+                        base: chatPage.emojiStyle
                         fontSize: FontSize.XSmall
                         color: Color.create(backend.secondaryText)
                     }
@@ -1336,6 +1345,7 @@ Page {
                         onTapped: {
                             if (backend.connected && !backend.busy) {
                                 chatPage.closeReactBar();
+                                chatPage.emojiPickerOpen = false;
                                 chatPage.attachMenuOpen = !chatPage.attachMenuOpen;
                             }
                         }
@@ -1357,6 +1367,44 @@ Page {
                         fontWeight: FontWeight.Bold
                         color: Color.create(chatPage.attachMenuOpen ? backend.primaryText : "#FFFFFF")
                     }
+                }
+            }
+
+            Container {
+                rightMargin: ui.du(0.8)
+                preferredWidth: ui.du(6.4)
+                preferredHeight: ui.du(6.4)
+                verticalAlignment: VerticalAlignment.Center
+                opacity: !backend.busy ? 1.0 : 0.4
+                focusPolicy: FocusPolicy.None
+                layout: DockLayout {
+                }
+                gestureHandlers: [
+                    TapHandler {
+                        onTapped: {
+                            if (!backend.busy) {
+                                chatPage.closeReactBar();
+                                chatPage.attachMenuOpen = false;
+                                chatPage.emojiPickerOpen = !chatPage.emojiPickerOpen;
+                            }
+                        }
+                    }
+                ]
+                ImageView {
+                    imageSource: "asset:///icons/circle.png"
+                    filterColor: Color.create(chatPage.emojiPickerOpen ? "#0084FF" : (backend.lightMode ? "#E5E7EB" : "#2E3035"))
+                    loadEffect: ImageViewLoadEffect.None
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+                }
+                ImageView {
+                    imageSource: "asset:///icons/ic_react.png"
+                    filterColor: Color.create(chatPage.emojiPickerOpen ? "#FFFFFF" : backend.secondaryText)
+                    loadEffect: ImageViewLoadEffect.None
+                    preferredWidth: ui.du(3.8)
+                    preferredHeight: ui.du(3.8)
+                    horizontalAlignment: HorizontalAlignment.Center
+                    verticalAlignment: VerticalAlignment.Center
                 }
             }
 
@@ -1392,6 +1440,7 @@ Page {
                         backgroundVisible: false
                         focusHighlightEnabled: false
                         focusRetentionPolicyFlags: FocusRetentionPolicy.LoseToFocusable
+                        textStyle.base: chatPage.emojiStyle
                         textStyle.color: Color.create(backend.primaryText)
                         onTextChanging: {
                             chatPage.draftText = text;
@@ -1692,6 +1741,38 @@ Page {
                 }
             }
         }
+
+        Container {
+            visible: chatPage.emojiPickerOpen && !backend.voiceRecording
+            horizontalAlignment: HorizontalAlignment.Fill
+            preferredHeight: backend.lightMode ? ui.px(2) : ui.px(1)
+            background: Color.create(backend.dividerColor)
+        }
+
+        EmojiPicker {
+            visible: chatPage.emojiPickerOpen && !backend.voiceRecording
+            onPicked: {
+                composer.text = composer.text + emoji;
+                chatPage.draftText = composer.text;
+                chatPage.hasDraftText = composer.text.trim().length > 0;
+            }
+            onBackspaceRequested: {
+                var t = composer.text;
+                if (t && t.length > 0) {
+                    var cut = 1;
+                    var last = t.charCodeAt(t.length - 1);
+                    if (last >= 0xDC00 && last <= 0xDFFF && t.length >= 2) {
+                        var prev = t.charCodeAt(t.length - 2);
+                        if (prev >= 0xD800 && prev <= 0xDBFF) {
+                            cut = 2;
+                        }
+                    }
+                    composer.text = t.substring(0, t.length - cut);
+                    chatPage.draftText = composer.text;
+                    chatPage.hasDraftText = composer.text.trim().length > 0;
+                }
+            }
+        }
         }
 
         // Floating Quick-Reaction Popup + Full Emote Menu
@@ -1750,11 +1831,11 @@ Page {
                             orientation: LayoutOrientation.LeftToRight
                         }
 
-                        ReactEmojiBtn { emoji: "\u2764\uFE0F"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE02"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE2E"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE22"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDC4D"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\u2764\uFE0F"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE02"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE2E"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE22"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDC4D"; onPicked: chatPage.pickReaction(emoji); }
 
                         Container {
                             leftMargin: ui.du(0.4)
@@ -2005,39 +2086,39 @@ Page {
 
                     Container {
                         layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
-                        ReactEmojiBtn { emoji: "\u2764\uFE0F"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE02"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE2E"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE22"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE21"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDC4D"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\u2764\uFE0F"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE02"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE2E"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE22"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE21"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDC4D"; onPicked: chatPage.pickReaction(emoji); }
                     }
                     Container {
                         layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
-                        ReactEmojiBtn { emoji: "\uD83D\uDC4E"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDD25"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83C\uDF89"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDC4F"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE4F"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE0D"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDC4E"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDD25"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83C\uDF89"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDC4F"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE4F"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE0D"; onPicked: chatPage.pickReaction(emoji); }
                     }
                     Container {
                         layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
-                        ReactEmojiBtn { emoji: "\uD83E\uDD70"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE18"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83E\uDD14"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE0E"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE2D"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83E\uDD2F"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83E\uDD70"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE18"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83E\uDD14"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE0E"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE2D"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83E\uDD2F"; onPicked: chatPage.pickReaction(emoji); }
                     }
                     Container {
                         layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
-                        ReactEmojiBtn { emoji: "\uD83D\uDCAF"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDC4C"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83E\uDD73"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83E\uDD23"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDE34"; onPicked: chatPage.pickReaction(emoji); }
-                        ReactEmojiBtn { emoji: "\uD83D\uDC80"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDCAF"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDC4C"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83E\uDD73"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83E\uDD23"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDE34"; onPicked: chatPage.pickReaction(emoji); }
+                        ReactEmojiBtn { emojiStyle: chatPage.emojiStyle; emoji: "\uD83D\uDC80"; onPicked: chatPage.pickReaction(emoji); }
                     }
                 }
             }

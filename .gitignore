@@ -1,3 +1,4 @@
+# Build & runtime artifacts
 .tools/
 build/
 data/
@@ -10,3 +11,40 @@ moc/
 obj/
 build.sh
 scripts/build-*.sh
+
+# AI agents & skills
+.agents/
+.claude/
+.gemini/
+.cursor/
+.codex/
+AGENTS.md
+CLAUDE.md
+
+# Secrets, BB10 signing keys & session data
+.env
+.env.*
+*.p12
+*.csk
+*.key
+*.jks
+*.keystore
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*cookies*.json
+*cookies*.txt
+session.json
+
+# Logs, temp & editor files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+.vscode/
+.idea/
+*.pro.user
+Thumbs.db

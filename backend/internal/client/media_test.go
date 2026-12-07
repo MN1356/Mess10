@@ -1170,3 +1170,73 @@ func TestStatusIncludesEmailAndAvatarPath(t *testing.T) {
 		t.Fatalf("expected persisted UserEmail tester@example.com, got %+v err=%v", loaded, err)
 	}
 }
+
+func TestCompletedCallEnrichesCallMessageDuration(t *testing.T) {
+	now := time.Now()
+
+	// Case 1: call ends first, then call log message arrives without duration.
+	mgr1 := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr1.mu.Lock()
+	mgr1.recordCompletedCallLocked(&activeCallState{
+		threadID:    555,
+		connectedAt: now.Add(-65 * time.Second),
+		info:        CallEvent{CallType: "video", CallerID: "555"},
+	})
+	mgr1.mu.Unlock()
+
+	mgr1.ingestWACallEvent(&events.FBCallEvent{
+		ID:        "evt-dur-1",
+		Chat:      waTypes.JID{User: "555", Server: waTypes.MessengerServer},
+		Actor:     waTypes.JID{User: "555", Server: waTypes.MessengerServer},
+		CallType:  "video",
+		EventType: "ended",
+		Duration:  0,
+		Timestamp: now,
+	})
+	mgr1.mu.RLock()
+	msgs1 := mgr1.messages[555]
+	th1 := mgr1.threads[555]
+	mgr1.mu.RUnlock()
+	if len(msgs1) != 1 || !hasCallDuration(msgs1[0].Text) || !strings.HasPrefix(msgs1[0].Text, "Video call (1:0") {
+		t.Fatalf("expected enriched video call duration, got msgs=%+v", msgs1)
+	}
+	if th1 == nil || th1.Snippet != msgs1[0].Text {
+		t.Fatalf("expected thread snippet %q to match message text, got %+v", msgs1[0].Text, th1)
+	}
+
+	// Case 2: call log message without duration arrives first, then Hangup/Dismiss records call duration.
+	mgr2 := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr2.ingestWACallEvent(&events.FBCallEvent{
+		ID:        "evt-dur-2",
+		Chat:      waTypes.JID{User: "777", Server: waTypes.MessengerServer},
+		Actor:     waTypes.JID{User: "777", Server: waTypes.MessengerServer},
+		CallType:  "audio",
+		EventType: "ended",
+		Duration:  0,
+		Timestamp: now,
+	})
+	mgr2.mu.Lock()
+	mgr2.recordCompletedCallLocked(&activeCallState{
+		threadID:    777,
+		connectedAt: now.Add(-12 * time.Second),
+		info:        CallEvent{CallType: "voice", CallerID: "777"},
+	})
+	msgs2 := mgr2.messages[777]
+	th2 := mgr2.threads[777]
+	var emitted []*Message
+	for _, ev := range mgr2.events {
+		if ev.Type == "message" && ev.Message != nil {
+			emitted = append(emitted, ev.Message)
+		}
+	}
+	mgr2.mu.Unlock()
+	if len(msgs2) != 1 || !strings.HasPrefix(msgs2[0].Text, "Voice call (0:1") {
+		t.Fatalf("expected retroactively enriched voice call duration, got %+v", msgs2)
+	}
+	if th2 == nil || th2.Snippet != msgs2[0].Text {
+		t.Fatalf("expected thread snippet %q, got %+v", msgs2[0].Text, th2)
+	}
+	if len(emitted) < 2 || emitted[len(emitted)-1].Text != msgs2[0].Text {
+		t.Fatalf("expected updated message event with duration, got %+v", emitted)
+	}
+}

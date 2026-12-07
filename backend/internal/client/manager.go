@@ -174,6 +174,7 @@ type Manager struct {
 	rtcSessionID   string
 	rtcJoinWaiters map[string]chan *RTCMessage
 	activeCall     *activeCallState
+	recentCallDurations map[int64]recentCallDuration
 	connCancel     context.CancelFunc
 	loggedIn       bool
 	connected      bool
@@ -557,8 +558,10 @@ func (m *Manager) LoginRaw(ctx context.Context, raw string) (*Status, error) {
 		parsed[string(cookies.MetaCookieDatr)] == "" {
 		return nil, fmt.Errorf("%w: could not find xs, c_user, and datr in pasted cookies", ErrBadInput)
 	}
-	if err := m.loginWithCookieMap(ctx, parsed, true); err != nil {
-		return nil, err
+	if !m.tryExchangeCookiesForNative(ctx, nil, parsed) {
+		if err := m.loginWithCookieMap(ctx, parsed, true); err != nil {
+			return nil, err
+		}
 	}
 	st := m.Status()
 	return &st, nil
@@ -572,13 +575,15 @@ func (m *Manager) Login(ctx context.Context, xs, cUser, datr string) (*Status, e
 	if xs == "" || cUser == "" || datr == "" {
 		return nil, fmt.Errorf("%w: xs, c_user, and datr are required", ErrBadInput)
 	}
-	err := m.loginWithCookieMap(ctx, map[string]string{
+	parsed := map[string]string{
 		string(cookies.FBCookieXS):     xs,
 		string(cookies.FBCookieCUser):  cUser,
 		string(cookies.MetaCookieDatr): datr,
-	}, true)
-	if err != nil {
-		return nil, err
+	}
+	if !m.tryExchangeCookiesForNative(ctx, nil, parsed) {
+		if err := m.loginWithCookieMap(ctx, parsed, true); err != nil {
+			return nil, err
+		}
 	}
 	st := m.Status()
 	return &st, nil
@@ -3244,6 +3249,135 @@ func formatCallSummary(isVideo, missed, ongoing bool, durationMs int64) string {
 	return capNoun
 }
 
+type recentCallDuration struct {
+	durationMs int64
+	endedAt    time.Time
+	callType   string
+}
+
+func hasCallDuration(text string) bool {
+	open := strings.LastIndex(text, "(")
+	close := strings.LastIndex(text, ")")
+	if open < 0 || close <= open+1 {
+		return false
+	}
+	for i := open + 1; i < close; i++ {
+		if text[i] >= '0' && text[i] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+func appendCallDuration(text string, durationMs int64) string {
+	dur := formatCallDuration(durationMs)
+	if dur == "" || hasCallDuration(text) {
+		return text
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return "(" + dur + ")"
+	}
+	return trimmed + " (" + dur + ")"
+}
+
+func (m *Manager) callThreadKeysLocked(threadID int64) []int64 {
+	if threadID <= 0 {
+		return nil
+	}
+	seen := map[int64]bool{threadID: true}
+	keys := []int64{threadID}
+	if mapped := m.mapThreadKeyLocked(threadID); mapped > 0 && !seen[mapped] {
+		seen[mapped] = true
+		keys = append(keys, mapped)
+	}
+	for waID, mapped := range m.waThreadMap {
+		if (mapped == threadID || waID == threadID) && !seen[waID] && waID > 0 {
+			seen[waID] = true
+			keys = append(keys, waID)
+		}
+		if waID == threadID && mapped > 0 && !seen[mapped] {
+			seen[mapped] = true
+			keys = append(keys, mapped)
+		}
+	}
+	return keys
+}
+
+func (m *Manager) recordCompletedCallLocked(active *activeCallState) {
+	if active == nil || active.connectedAt.IsZero() {
+		return
+	}
+	now := time.Now()
+	durMs := now.Sub(active.connectedAt).Milliseconds()
+	if durMs <= 0 {
+		return
+	}
+	tid := active.threadID
+	if tid <= 0 && active.info.CallerID != "" {
+		tid, _ = strconv.ParseInt(active.info.CallerID, 10, 64)
+	}
+	keys := m.callThreadKeysLocked(tid)
+	if len(keys) == 0 {
+		return
+	}
+	if m.recentCallDurations == nil {
+		m.recentCallDurations = make(map[int64]recentCallDuration)
+	}
+	rec := recentCallDuration{
+		durationMs: durMs,
+		endedAt:    now,
+		callType:   active.info.CallType,
+	}
+	for _, k := range keys {
+		m.recentCallDurations[k] = rec
+		list := m.messages[k]
+		start := len(list) - 5
+		if start < 0 {
+			start = 0
+		}
+		for i := len(list) - 1; i >= start; i-- {
+			msg := list[i]
+			if msg == nil || msg.Kind != "call" || msg.CallMissed || hasCallDuration(msg.Text) {
+				continue
+			}
+			diffMs := now.UnixMilli() - msg.TimestampMs
+			if diffMs < -60000 || diffMs > 60000 {
+				continue
+			}
+			updated := appendCallDuration(msg.Text, durMs)
+			if updated != msg.Text {
+				msg.Text = updated
+				m.refreshThreadSnippetFromMsgLocked(msg, true)
+				cp := cloneMessage(msg)
+				m.pushEventLocked(Event{Type: "message", ThreadID: k, Message: &cp})
+				break
+			}
+		}
+	}
+}
+
+func (m *Manager) enrichCallMessageDurationLocked(msg *Message) {
+	if msg == nil || msg.Kind != "call" || msg.CallMissed || hasCallDuration(msg.Text) || len(m.recentCallDurations) == 0 {
+		return
+	}
+	rec, ok := m.recentCallDurations[msg.ThreadID]
+	if !ok || rec.durationMs <= 0 {
+		return
+	}
+	now := time.Now()
+	if now.Sub(rec.endedAt) > 60*time.Second {
+		return
+	}
+	if msg.TimestampMs > 0 {
+		diffMs := rec.endedAt.UnixMilli() - msg.TimestampMs
+		if diffMs < -120000 || diffMs > 120000 {
+			return
+		}
+	}
+	msg.Text = appendCallDuration(msg.Text, rec.durationMs)
+}
+
 func decodeArmadilloCall(ext *waArmadilloXMA.ExtendedContentMessage) (kind, callType string, missed bool, summary string) {
 	if ext == nil {
 		return "", "", false, ""
@@ -5009,6 +5143,7 @@ func (m *Manager) refreshThreadSnippetFromMsgLocked(msg *Message, publish bool) 
 }
 
 func (m *Manager) upsertMessageLocked(msg *Message, publish bool) {
+	m.enrichCallMessageDurationLocked(msg)
 	seen, ok := m.msgSeen[msg.ThreadID]
 	if !ok {
 		seen = make(map[string]struct{})
@@ -5020,6 +5155,10 @@ func (m *Manager) upsertMessageLocked(msg *Message, publish bool) {
 				continue
 			}
 			changed := false
+			if existing.Kind == "call" && !existing.CallMissed && !hasCallDuration(existing.Text) && hasCallDuration(msg.Text) {
+				existing.Text = msg.Text
+				changed = true
+			}
 			if isMediaPlaceholder(existing.Text) && msg.Text != "" && !isMediaPlaceholder(msg.Text) {
 				existing.Text = msg.Text
 				changed = true

@@ -91,6 +91,58 @@ Sheet {
                 }
 
                 Container {
+                    visible: backend.callType == "video" && (backend.hasRemoteVideo || callSheet.swapVideos)
+                    verticalAlignment: VerticalAlignment.Center
+                    layout: DockLayout {
+                    }
+
+                    ImageView {
+                        imageSource: "asset:///icons/bubble.amd"
+                        filterColor: Color.create("#AA111216")
+                        loadEffect: ImageViewLoadEffect.None
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        verticalAlignment: VerticalAlignment.Fill
+                    }
+
+                    Container {
+                        leftPadding: ui.du(1.4)
+                        rightPadding: ui.du(1.4)
+                        topPadding: ui.du(0.8)
+                        bottomPadding: ui.du(0.8)
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.LeftToRight
+                        }
+
+                        ImageView {
+                            visible: backend.callState == "connected"
+                            imageSource: "asset:///icons/circle.png"
+                            filterColor: Color.create("#22C55E")
+                            loadEffect: ImageViewLoadEffect.None
+                            preferredWidth: ui.du(1.4)
+                            preferredHeight: ui.du(1.4)
+                            verticalAlignment: VerticalAlignment.Center
+                            rightMargin: ui.du(0.8)
+                        }
+
+                        Label {
+                            verticalAlignment: VerticalAlignment.Center
+                            topMargin: 0
+                            bottomMargin: 0
+                            text: backend.callState == "connected" ? (backend.callDurationText.length > 0 ? backend.callDurationText : "00:00") :
+                                  backend.callState == "ringing" ? backend.i18n.incomingVideo :
+                                  backend.callState == "calling" ? backend.i18n.calling :
+                                  backend.callState == "ringing_out" ? backend.i18n.ringing :
+                                  backend.i18n.connectingCallEllipsis
+                            textStyle {
+                                fontSize: FontSize.Small
+                                fontWeight: FontWeight.Bold
+                                color: Color.White
+                            }
+                        }
+                    }
+                }
+
+                Container {
                     visible: backend.callType == "video"
                     layoutProperties: StackLayoutProperties {
                         spaceQuota: 1

@@ -213,6 +213,9 @@ func (m *Manager) handleRPConferenceStateRequest(msg *RTCMessage) {
 			nextState := ""
 			if st >= 8 && active.info.State != "connected" {
 				nextState = "connected"
+				if active.connectedAt.IsZero() {
+					active.connectedAt = time.Now()
+				}
 			} else if (st == 6 || st == 7) && active.info.State == "calling" {
 				nextState = "ringing_out"
 			}
@@ -258,6 +261,9 @@ func (m *Manager) handleRPServerMediaUpdateRequest(msg *RTCMessage) {
 		}
 		if len(msg.PeerE2eeBundles) > 0 && active.info.Direction == "outgoing" && active.info.State != "connected" {
 			active.info.State = "connected"
+			if active.connectedAt.IsZero() {
+				active.connectedAt = time.Now()
+			}
 			evCopy := active.info
 			m.pushEventLocked(Event{Type: "call", Call: &evCopy})
 		}
@@ -318,6 +324,9 @@ func (m *Manager) handleRPDataMessageRequest(msg *RTCMessage) {
 						m.mu.Lock()
 						if m.activeCall != nil && m.activeCall.info.Direction == "outgoing" && m.activeCall.info.State != "connected" {
 							m.activeCall.info.State = "connected"
+							if m.activeCall.connectedAt.IsZero() {
+								m.activeCall.connectedAt = time.Now()
+							}
 							evCopy := m.activeCall.info
 							m.pushEventLocked(Event{Type: "call", Call: &evCopy})
 						}
@@ -425,7 +434,11 @@ func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 	if m.activeCall != nil {
 		m.activeCall.closeDone()
 	}
-	m.activeCall = &activeCallState{info: callEvt, seq: 0}
+	tid := m.mapThreadKeyLocked(callerID)
+	if tid == 0 {
+		tid = callerID
+	}
+	m.activeCall = &activeCallState{info: callEvt, threadID: tid, seq: 0}
 	m.pushEventLocked(Event{
 		Type: "call",
 		Call: &callEvt,
@@ -480,6 +493,7 @@ func (m *Manager) handleRPDismissRequest(msg *RTCMessage) {
 	stream := m.rtcStream
 	var oldPC interface{ Close() error }
 	if m.activeCall != nil && m.activeCall.info.ConferenceName == msg.Header.ConferenceName {
+		m.recordCompletedCallLocked(m.activeCall)
 		m.activeCall.closeDone()
 		if m.activeCall.pc != nil {
 			oldPC = m.activeCall.pc

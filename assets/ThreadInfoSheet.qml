@@ -2,6 +2,7 @@ import bb.cascades 1.4
 
 Sheet {
     id: threadInfoSheet
+    property variant emojiStyle
     property bool showSearch: false
     property bool showMedia: false
     property string mediaTab: "photos"
@@ -47,6 +48,8 @@ Sheet {
             background: Color.create(backend.pageBg)
 
             ScrollView {
+                scrollRole: ScrollRole.Main
+                scrollViewProperties.scrollMode: ScrollMode.Vertical
                 horizontalAlignment: HorizontalAlignment.Fill
                 verticalAlignment: VerticalAlignment.Fill
 
@@ -152,10 +155,13 @@ Sheet {
                     }
                     Label {
                         verticalAlignment: VerticalAlignment.Center
+                        topMargin: 0
+                        bottomMargin: 0
                         text: backend.activeThreadName
                         textFormat: TextFormat.Plain
                         multiline: true
                         textStyle {
+                            base: threadInfoSheet.emojiStyle
                             fontSize: FontSize.XLarge
                             fontWeight: FontWeight.Bold
                             color: Color.create(backend.primaryText)
@@ -177,7 +183,8 @@ Sheet {
 
                 // Activity Status Subtitle
                 Label {
-                    topMargin: ui.du(0.4)
+                    topMargin: ui.du(0.3)
+                    bottomMargin: 0
                     horizontalAlignment: HorizontalAlignment.Center
                     text: backend.activeThreadStatusText
                     textStyle {
@@ -431,6 +438,7 @@ Sheet {
 
                     ListView {
                         id: searchResultsList
+                        property variant emojiStyle: threadInfoSheet.emojiStyle
                         visible: searchModel.size() > 0
                         topMargin: ui.du(0.8)
                         preferredHeight: ui.du(36)
@@ -468,6 +476,8 @@ Sheet {
                                         }
                                     ]
                                     Label {
+                                        topMargin: 0
+                                        bottomMargin: 0
                                         text: ListItemData.sender_name + " · " + ListItemData.timeLabel
                                         textStyle {
                                             fontSize: FontSize.XXSmall
@@ -476,10 +486,13 @@ Sheet {
                                         }
                                     }
                                     Label {
+                                        topMargin: ui.du(0.25)
+                                        bottomMargin: 0
                                         text: ListItemData.text
                                         textFormat: TextFormat.Plain
                                         multiline: true
                                         textStyle {
+                                            base: searchRow.ListItem.view.emojiStyle
                                             fontSize: FontSize.Small
                                             color: Color.create(backend.primaryText)
                                         }
@@ -597,6 +610,8 @@ Sheet {
                                             orientation: LayoutOrientation.TopToBottom
                                         }
                                         Label {
+                                            topMargin: 0
+                                            bottomMargin: 0
                                             text: (ListItemData.image_url && ListItemData.image_url.length > 0) ? (backend.i18n.photoFromPrefix + ListItemData.sender_name) :
                                                   (ListItemData.file_name && ListItemData.file_name.length > 0) ? ListItemData.file_name :
                                                   (ListItemData.link_title && ListItemData.link_title.length > 0) ? ListItemData.link_title : ListItemData.link_url
@@ -609,6 +624,8 @@ Sheet {
                                             }
                                         }
                                         Label {
+                                            topMargin: ui.du(0.25)
+                                            bottomMargin: 0
                                             text: ListItemData.sender_name + " · " + ListItemData.timeLabel + (ListItemData.file_size_label ? (" · " + ListItemData.file_size_label) : "")
                                             textStyle {
                                                 fontSize: FontSize.XXSmall
@@ -622,33 +639,31 @@ Sheet {
                     }
                 }
 
+                Container {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    topMargin: ui.du(2.0)
+                    bottomMargin: ui.du(1.4)
+                    preferredHeight: ui.px(1)
+                    background: Color.create(backend.dividerColor)
+                }
+
                 // Section: More actions
-                Header {
-                    topMargin: ui.du(2.2)
-                    title: backend.i18n.moreActions
+                Label {
+                    text: backend.i18n.moreActions
+                    topMargin: 0
+                    bottomMargin: ui.du(0.6)
+                    textStyle {
+                        base: SystemDefaults.TextStyles.SubtitleText
+                        fontWeight: FontWeight.Bold
+                        color: Color.create("#0084FF")
+                    }
                 }
 
                 Container {
                     horizontalAlignment: HorizontalAlignment.Fill
-                    layout: DockLayout {
+                    layout: StackLayout {
+                        orientation: LayoutOrientation.TopToBottom
                     }
-                    ImageView {
-                        imageSource: "asset:///icons/bubble.amd"
-                        filterColor: Color.create(backend.surfaceBg)
-                        loadEffect: ImageViewLoadEffect.None
-                        horizontalAlignment: HorizontalAlignment.Fill
-                        verticalAlignment: VerticalAlignment.Fill
-                    }
-
-                    Container {
-                        horizontalAlignment: HorizontalAlignment.Fill
-                        leftPadding: ui.du(1.6)
-                        rightPadding: ui.du(1.6)
-                        topPadding: ui.du(0.6)
-                        bottomPadding: ui.du(0.6)
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
 
                         // View media, files & links
                         Container {
@@ -687,6 +702,8 @@ Sheet {
                                     orientation: LayoutOrientation.TopToBottom
                                 }
                                 Label {
+                                    topMargin: 0
+                                    bottomMargin: 0
                                     text: backend.i18n.mediaFilesLinks
                                     textStyle {
                                         fontSize: FontSize.Medium
@@ -694,6 +711,8 @@ Sheet {
                                     }
                                 }
                                 Label {
+                                    topMargin: ui.du(0.25)
+                                    bottomMargin: 0
                                     text: backend.activeThreadMediaSummary
                                     textStyle {
                                         fontSize: FontSize.XXSmall
@@ -797,35 +816,32 @@ Sheet {
                             }
                         }
                     }
+
+                Container {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    topMargin: ui.du(1.8)
+                    bottomMargin: ui.du(1.4)
+                    preferredHeight: ui.px(1)
+                    background: Color.create(backend.dividerColor)
                 }
 
                 // Section: Privacy & support
-                Header {
-                    topMargin: ui.du(1.8)
-                    title: backend.i18n.privacySupport
+                Label {
+                    text: backend.i18n.privacySupport
+                    topMargin: 0
+                    bottomMargin: ui.du(0.6)
+                    textStyle {
+                        base: SystemDefaults.TextStyles.SubtitleText
+                        fontWeight: FontWeight.Bold
+                        color: Color.create("#0084FF")
+                    }
                 }
 
                 Container {
                     horizontalAlignment: HorizontalAlignment.Fill
-                    layout: DockLayout {
+                    layout: StackLayout {
+                        orientation: LayoutOrientation.TopToBottom
                     }
-                    ImageView {
-                        imageSource: "asset:///icons/bubble.amd"
-                        filterColor: Color.create(backend.surfaceBg)
-                        loadEffect: ImageViewLoadEffect.None
-                        horizontalAlignment: HorizontalAlignment.Fill
-                        verticalAlignment: VerticalAlignment.Fill
-                    }
-
-                    Container {
-                        horizontalAlignment: HorizontalAlignment.Fill
-                        leftPadding: ui.du(1.6)
-                        rightPadding: ui.du(1.6)
-                        topPadding: ui.du(0.6)
-                        bottomPadding: ui.du(0.6)
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
 
                         // Notifications status
                         Container {
@@ -860,6 +876,8 @@ Sheet {
                                     orientation: LayoutOrientation.TopToBottom
                                 }
                                 Label {
+                                    topMargin: 0
+                                    bottomMargin: 0
                                     text: backend.i18n.notificationsLabel
                                     textStyle {
                                         fontSize: FontSize.Medium
@@ -867,6 +885,8 @@ Sheet {
                                     }
                                 }
                                 Label {
+                                    topMargin: ui.du(0.25)
+                                    bottomMargin: 0
                                     text: backend.activeThreadMuted ? backend.i18n.notificationsMuted : backend.i18n.notificationsOn
                                     textStyle {
                                         fontSize: FontSize.XXSmall
@@ -908,6 +928,8 @@ Sheet {
                                     orientation: LayoutOrientation.TopToBottom
                                 }
                                 Label {
+                                    topMargin: 0
+                                    bottomMargin: 0
                                     text: backend.i18n.e2eeLabel
                                     textStyle {
                                         fontSize: FontSize.Medium
@@ -915,6 +937,8 @@ Sheet {
                                     }
                                 }
                                 Label {
+                                    topMargin: ui.du(0.25)
+                                    bottomMargin: 0
                                     text: backend.activeThreadEncrypted ? (backend.e2eeConnected ? backend.i18n.active : (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : backend.i18n.connectingCall)) : backend.i18n.standardChat
                                     textStyle {
                                         fontSize: FontSize.XXSmall
@@ -973,6 +997,8 @@ Sheet {
                                         orientation: LayoutOrientation.TopToBottom
                                     }
                                     Label {
+                                        topMargin: 0
+                                        bottomMargin: 0
                                         text: backend.i18n.encryptedHistory
                                         textStyle {
                                             fontSize: FontSize.Medium
@@ -980,6 +1006,8 @@ Sheet {
                                         }
                                     }
                                     Label {
+                                        topMargin: ui.du(0.25)
+                                        bottomMargin: 0
                                         text: backend.historyEnrolled ? backend.i18n.unlockedLabel : backend.i18n.tapToUnlockPin
                                         textStyle {
                                             fontSize: FontSize.XXSmall
@@ -1032,7 +1060,6 @@ Sheet {
                                 }
                             }
                         }
-                    }
                 }
             }
         }

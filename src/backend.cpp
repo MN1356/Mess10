@@ -185,7 +185,7 @@ Backend::Backend(QObject *parent)
         bb::ApplicationInfo appInfo;
         m_appVersion = appInfo.version().trimmed();
         if (m_appVersion.isEmpty()) {
-            m_appVersion = "0.1.0";
+            m_appVersion = "0.1.1";
         }
         bb::device::HardwareInfo hwInfo;
         m_deviceModel = hwInfo.modelName().trimmed();
