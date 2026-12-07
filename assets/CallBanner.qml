@@ -4,10 +4,10 @@ Container {
     visible: backend.callActive && backend.callMinimized
     horizontalAlignment: HorizontalAlignment.Fill
     background: backend.callState == "connected" ? Color.create("#188038") : Color.create("#0B5ED7")
-    leftPadding: ui.du(2)
-    rightPadding: ui.du(1.5)
-    topPadding: ui.du(0.8)
-    bottomPadding: ui.du(0.8)
+    leftPadding: ui.du(2.0)
+    rightPadding: ui.du(2.0)
+    topPadding: ui.du(1.0)
+    bottomPadding: ui.du(1.0)
     layout: StackLayout {
         orientation: LayoutOrientation.LeftToRight
     }
@@ -19,12 +19,22 @@ Container {
         }
     ]
 
+    ImageView {
+        imageSource: "asset:///icons/ic_call.png"
+        filterColor: Color.White
+        loadEffect: ImageViewLoadEffect.None
+        preferredWidth: ui.du(3.6)
+        preferredHeight: ui.du(3.6)
+        verticalAlignment: VerticalAlignment.Center
+        rightMargin: ui.du(1.0)
+    }
+
     Label {
         verticalAlignment: VerticalAlignment.Center
         layoutProperties: StackLayoutProperties {
             spaceQuota: 1
         }
-        text: "● " + backend.callCallerName + " · " + (
+        text: backend.callCallerName + " · " + (
             backend.callDurationText.length > 0 ? backend.callDurationText : (
             backend.callState == "ringing" ? "Incoming" :
             backend.callState == "calling" ? "Calling..." :
@@ -37,11 +47,13 @@ Container {
         }
     }
 
-    Button {
-        text: "Return"
+    Label {
         verticalAlignment: VerticalAlignment.Center
-        onClicked: {
-            backend.setCallMinimized(false);
+        leftMargin: ui.du(1.0)
+        text: "Tap to return"
+        textStyle {
+            fontSize: FontSize.XXSmall
+            color: Color.create("#E5F2FF")
         }
     }
 }

@@ -301,6 +301,7 @@ QString Backend::debugLogs() const { return m_debugLogs; }
 bool Backend::callActive() const { return !m_callState.isEmpty(); }
 QString Backend::callState() const { return m_callState; }
 QString Backend::callCallerName() const { return m_callCallerName; }
+QString Backend::callCallerAvatarUrl() const { return m_callCallerAvatarUrl; }
 QString Backend::callType() const { return m_callType; }
 bool Backend::callMuted() const { return m_callMuted; }
 bool Backend::callSpeaker() const { return m_callSpeaker; }
@@ -1581,6 +1582,7 @@ void Backend::startCall()
     m_callAudio->setSpeaker(false);
     m_callState = "calling";
     m_callCallerName = m_activeThreadName;
+    m_callCallerAvatarUrl = m_activeThreadAvatarUrl;
     m_callType = "voice";
     emit callChanged();
 
@@ -1604,6 +1606,7 @@ void Backend::onStartCallFinished()
         m_callAudio->stopPlayback();
         m_callState.clear();
         m_callCallerName.clear();
+        m_callCallerAvatarUrl.clear();
         m_callType.clear();
         emit callChanged();
         emit toast("Call failed: " + (err.isEmpty() ? "unknown error" : err));
@@ -1647,6 +1650,7 @@ void Backend::onAcceptCallFinished()
         m_callAudio->stopPlayback();
         m_callState.clear();
         m_callCallerName.clear();
+        m_callCallerAvatarUrl.clear();
         m_callType.clear();
         emit callChanged();
         emit toast("Answer failed: " + (err.isEmpty() ? "unknown error" : err));
@@ -1680,6 +1684,7 @@ void Backend::hangupCall()
     m_callAudio->setSpeaker(false);
     m_callState.clear();
     m_callCallerName.clear();
+    m_callCallerAvatarUrl.clear();
     m_callType.clear();
     emit callChanged();
     QNetworkReply *reply = postJson("/call/hangup", QVariantMap());
@@ -1822,6 +1827,16 @@ void Backend::onEventsFinished()
                 if (m_callCallerName.isEmpty()) {
                     m_callCallerName = c.value("caller_id").toString();
                 }
+                m_callCallerAvatarUrl = findThreadById(c.value("caller_id").toString()).value("avatar_url").toString();
+                if (m_callCallerAvatarUrl.isEmpty() && !m_callCallerName.isEmpty()) {
+                    for (int t = 0; t < m_allThreads.size(); ++t) {
+                        QVariantMap th = m_allThreads.at(t).toMap();
+                        if (th.value("name").toString() == m_callCallerName && !th.value("avatar_url").toString().isEmpty()) {
+                            m_callCallerAvatarUrl = th.value("avatar_url").toString();
+                            break;
+                        }
+                    }
+                }
                 m_callType = c.value("call_type").toString();
                 if (m_callType.isEmpty()) {
                     m_callType = "voice";
@@ -1848,6 +1863,7 @@ void Backend::onEventsFinished()
                 m_callAudio->setSpeaker(false);
                 m_callState.clear();
                 m_callCallerName.clear();
+                m_callCallerAvatarUrl.clear();
                 m_callType.clear();
                 emit callChanged();
             }

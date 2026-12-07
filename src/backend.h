@@ -56,6 +56,7 @@ class Backend : public QObject
     Q_PROPERTY(bool callActive READ callActive NOTIFY callChanged)
     Q_PROPERTY(QString callState READ callState NOTIFY callChanged)
     Q_PROPERTY(QString callCallerName READ callCallerName NOTIFY callChanged)
+    Q_PROPERTY(QString callCallerAvatarUrl READ callCallerAvatarUrl NOTIFY callChanged)
     Q_PROPERTY(QString callType READ callType NOTIFY callChanged)
     Q_PROPERTY(bool callMuted READ callMuted NOTIFY callChanged)
     Q_PROPERTY(bool callSpeaker READ callSpeaker NOTIFY callChanged)
@@ -132,6 +133,7 @@ public:
     bool callActive() const;
     QString callState() const;
     QString callCallerName() const;
+    QString callCallerAvatarUrl() const;
     QString callType() const;
     bool callMuted() const;
     bool callSpeaker() const;
@@ -315,6 +317,7 @@ private:
 
     QString m_callState;
     QString m_callCallerName;
+    QString m_callCallerAvatarUrl;
     QString m_callType;
     bool m_callMuted;
     bool m_callSpeaker;

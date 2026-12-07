@@ -32,12 +32,12 @@ Sheet {
             background: Color.create(backend.pageBg)
             leftPadding: ui.du(2.5)
             rightPadding: ui.du(2.5)
-            topPadding: ui.du(2)
-            bottomPadding: ui.du(2.5)
+            topPadding: ui.du(2.0)
+            bottomPadding: ui.du(3.0)
             layout: DockLayout {
             }
 
-            // Top row: E2EE lock + call badge + Minimize button
+            // Top row: E2EE lock + Messenger badge + circular Minimize button
             Container {
                 horizontalAlignment: HorizontalAlignment.Fill
                 verticalAlignment: VerticalAlignment.Top
@@ -49,8 +49,8 @@ Sheet {
                     imageSource: "asset:///icons/ic_lock.png"
                     filterColor: Color.create(backend.secondaryText)
                     loadEffect: ImageViewLoadEffect.None
-                    preferredWidth: ui.du(2.4)
-                    preferredHeight: ui.du(2.4)
+                    preferredWidth: ui.du(2.6)
+                    preferredHeight: ui.du(2.6)
                     verticalAlignment: VerticalAlignment.Center
                 }
 
@@ -67,27 +67,54 @@ Sheet {
                     }
                 }
 
-                Button {
-                    text: "Minimize"
-                    onClicked: {
-                        backend.setCallMinimized(true);
-                        callSheet.close();
+                Container {
+                    preferredWidth: ui.du(7.0)
+                    preferredHeight: ui.du(7.0)
+                    verticalAlignment: VerticalAlignment.Center
+                    layout: DockLayout {
+                    }
+                    gestureHandlers: [
+                        TapHandler {
+                            onTapped: {
+                                backend.setCallMinimized(true);
+                                callSheet.close();
+                            }
+                        }
+                    ]
+
+                    ImageView {
+                        imageSource: "asset:///icons/circle.png"
+                        filterColor: Color.create(backend.surfaceBg)
+                        loadEffect: ImageViewLoadEffect.None
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        verticalAlignment: VerticalAlignment.Fill
+                    }
+
+                    ImageView {
+                        imageSource: "asset:///icons/ic_minimize.png"
+                        filterColor: Color.create(backend.primaryText)
+                        loadEffect: ImageViewLoadEffect.None
+                        preferredWidth: ui.du(4.2)
+                        preferredHeight: ui.du(4.2)
+                        horizontalAlignment: HorizontalAlignment.Center
+                        verticalAlignment: VerticalAlignment.Center
                     }
                 }
             }
 
-            // Center: halo + circular avatar, name, state + timer
+            // Center: halo + caller circular avatar photo (or initial), name, live timer/status
             Container {
                 horizontalAlignment: HorizontalAlignment.Center
                 verticalAlignment: VerticalAlignment.Center
+                bottomMargin: ui.du(4.0)
                 layout: StackLayout {
                     orientation: LayoutOrientation.TopToBottom
                 }
 
                 Container {
                     horizontalAlignment: HorizontalAlignment.Center
-                    preferredWidth: ui.du(24)
-                    preferredHeight: ui.du(24)
+                    preferredWidth: ui.du(26)
+                    preferredHeight: ui.du(26)
                     layout: DockLayout {
                     }
 
@@ -101,40 +128,70 @@ Sheet {
                     Container {
                         horizontalAlignment: HorizontalAlignment.Center
                         verticalAlignment: VerticalAlignment.Center
-                        preferredWidth: ui.du(15)
-                        preferredHeight: ui.du(15)
+                        preferredWidth: ui.du(17)
+                        preferredHeight: ui.du(17)
                         layout: DockLayout {
                         }
 
+                        Container {
+                            visible: backend.callCallerAvatarUrl.length == 0
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            verticalAlignment: VerticalAlignment.Fill
+                            layout: DockLayout {
+                            }
+
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: backend.callState == "connected" ? Color.create("#188038") : Color.create("#0084FF")
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+
+                            Label {
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                                text: callSheet.callerInitial()
+                                textStyle {
+                                    fontSize: FontSize.XXLarge
+                                    fontWeight: FontWeight.Bold
+                                    color: Color.White
+                                }
+                            }
+                        }
+
+                        Container {
+                            visible: backend.callCallerAvatarUrl.length > 0
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            verticalAlignment: VerticalAlignment.Fill
+                            ImageView {
+                                imageSource: backend.callCallerAvatarUrl
+                                loadEffect: ImageViewLoadEffect.None
+                                scalingMethod: ScalingMethod.AspectFit
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                        }
+
                         ImageView {
-                            imageSource: "asset:///icons/circle.png"
-                            filterColor: backend.callState == "connected" ? Color.create("#188038") : Color.create("#0084FF")
+                            imageSource: "asset:///icons/avatar_ring.png"
+                            filterColor: Color.create(backend.lightMode ? "#D1D5DB" : "#2A2E39")
                             loadEffect: ImageViewLoadEffect.None
                             horizontalAlignment: HorizontalAlignment.Fill
                             verticalAlignment: VerticalAlignment.Fill
-                        }
-
-                        Label {
-                            horizontalAlignment: HorizontalAlignment.Center
-                            verticalAlignment: VerticalAlignment.Center
-                            text: callSheet.callerInitial()
-                            textStyle {
-                                fontSize: FontSize.XXLarge
-                                fontWeight: FontWeight.Bold
-                                color: Color.White
-                            }
                         }
                     }
                 }
 
                 Label {
-                    topMargin: ui.du(1)
+                    topMargin: ui.du(1.2)
                     horizontalAlignment: HorizontalAlignment.Center
                     text: backend.callCallerName
                     multiline: true
                     textStyle {
                         fontSize: FontSize.XLarge
                         fontWeight: FontWeight.Bold
+                        textAlign: TextAlign.Center
                         color: Color.create(backend.primaryText)
                     }
                 }
@@ -149,12 +206,13 @@ Sheet {
                           ("In call · " + (backend.callDurationText.length > 0 ? backend.callDurationText : "00:00"))
                     textStyle {
                         fontSize: FontSize.Medium
+                        fontWeight: FontWeight.Bold
                         color: backend.callState == "connected" ? Color.create("#22C55E") : Color.create("#0084FF")
                     }
                 }
             }
 
-            // Bottom: incoming (Answer/Decline) or active (Mute/Speaker/End)
+            // Bottom: Messenger/zola10 circular icon buttons
             Container {
                 horizontalAlignment: HorizontalAlignment.Fill
                 verticalAlignment: VerticalAlignment.Bottom
@@ -162,89 +220,272 @@ Sheet {
                     orientation: LayoutOrientation.TopToBottom
                 }
 
+                // Incoming call: Decline (red) & Answer (green)
                 Container {
                     visible: backend.callState == "ringing"
                     horizontalAlignment: HorizontalAlignment.Fill
+                    leftPadding: ui.du(3.0)
+                    rightPadding: ui.du(3.0)
                     layout: StackLayout {
                         orientation: LayoutOrientation.LeftToRight
                     }
 
                     Container {
-                        rightPadding: ui.du(1)
                         layoutProperties: StackLayoutProperties {
                             spaceQuota: 1
                         }
-                        Button {
-                            text: "Answer"
-                            appearance: ControlAppearance.Primary
-                            horizontalAlignment: HorizontalAlignment.Fill
-                            onClicked: {
-                                backend.acceptCall();
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    backend.hangupCall();
+                                }
+                            }
+                        ]
+                        Container {
+                            horizontalAlignment: HorizontalAlignment.Center
+                            preferredWidth: ui.du(11.2)
+                            preferredHeight: ui.du(11.2)
+                            layout: DockLayout {
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: Color.create("#EF4444")
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/ic_hangup.png"
+                                filterColor: Color.White
+                                loadEffect: ImageViewLoadEffect.None
+                                preferredWidth: ui.du(5.4)
+                                preferredHeight: ui.du(5.4)
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                            }
+                        }
+                        Label {
+                            topMargin: ui.du(0.8)
+                            horizontalAlignment: HorizontalAlignment.Center
+                            text: "Decline"
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
                             }
                         }
                     }
 
                     Container {
-                        leftPadding: ui.du(1)
                         layoutProperties: StackLayoutProperties {
                             spaceQuota: 1
                         }
-                        Button {
-                            text: "Decline"
-                            horizontalAlignment: HorizontalAlignment.Fill
-                            onClicked: {
-                                backend.hangupCall();
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    backend.acceptCall();
+                                }
+                            }
+                        ]
+                        Container {
+                            horizontalAlignment: HorizontalAlignment.Center
+                            preferredWidth: ui.du(11.2)
+                            preferredHeight: ui.du(11.2)
+                            layout: DockLayout {
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: Color.create("#22C55E")
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/ic_call.png"
+                                filterColor: Color.White
+                                loadEffect: ImageViewLoadEffect.None
+                                preferredWidth: ui.du(5.4)
+                                preferredHeight: ui.du(5.4)
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                            }
+                        }
+                        Label {
+                            topMargin: ui.du(0.8)
+                            horizontalAlignment: HorizontalAlignment.Center
+                            text: "Answer"
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
                             }
                         }
                     }
                 }
 
+                // Active / Outgoing call: Mute, Speaker, End
                 Container {
                     visible: backend.callState != "ringing"
                     horizontalAlignment: HorizontalAlignment.Fill
+                    leftPadding: ui.du(1.5)
+                    rightPadding: ui.du(1.5)
                     layout: StackLayout {
                         orientation: LayoutOrientation.LeftToRight
                     }
 
                     Container {
-                        visible: backend.callState == "connected"
-                        rightPadding: ui.du(0.8)
+                        verticalAlignment: VerticalAlignment.Center
+                        opacity: backend.callState == "connected" ? 1.0 : 0.4
                         layoutProperties: StackLayoutProperties {
                             spaceQuota: 1
                         }
-                        Button {
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (backend.callState == "connected") {
+                                        backend.toggleMute();
+                                    }
+                                }
+                            }
+                        ]
+                        Container {
+                            horizontalAlignment: HorizontalAlignment.Center
+                            preferredWidth: ui.du(10.2)
+                            preferredHeight: ui.du(10.2)
+                            layout: DockLayout {
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: backend.callMuted ? Color.White : Color.create(backend.surfaceBg)
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                            ImageView {
+                                imageSource: backend.callMuted ? "asset:///icons/ic_mute.png" : "asset:///icons/ic_unmute.png"
+                                filterColor: backend.callMuted ? Color.create("#111216") : Color.create(backend.primaryText)
+                                loadEffect: ImageViewLoadEffect.None
+                                preferredWidth: ui.du(5.0)
+                                preferredHeight: ui.du(5.0)
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                            }
+                        }
+                        Label {
+                            topMargin: ui.du(0.8)
+                            horizontalAlignment: HorizontalAlignment.Center
                             text: backend.callMuted ? "Unmute" : "Mute"
-                            horizontalAlignment: HorizontalAlignment.Fill
-                            onClicked: {
-                                backend.toggleMute();
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
                             }
                         }
                     }
 
                     Container {
-                        visible: backend.callState == "connected"
-                        rightPadding: ui.du(0.8)
+                        verticalAlignment: VerticalAlignment.Center
+                        opacity: backend.callState == "connected" ? 1.0 : 0.4
                         layoutProperties: StackLayoutProperties {
                             spaceQuota: 1
                         }
-                        Button {
-                            text: backend.callSpeaker ? "Earpiece" : "Speaker"
-                            horizontalAlignment: HorizontalAlignment.Fill
-                            onClicked: {
-                                backend.toggleSpeaker();
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (backend.callState == "connected") {
+                                        backend.toggleSpeaker();
+                                    }
+                                }
+                            }
+                        ]
+                        Container {
+                            horizontalAlignment: HorizontalAlignment.Center
+                            preferredWidth: ui.du(10.2)
+                            preferredHeight: ui.du(10.2)
+                            layout: DockLayout {
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: backend.callSpeaker ? Color.create("#0084FF") : Color.create(backend.surfaceBg)
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/ic_speaker.png"
+                                filterColor: backend.callSpeaker ? Color.White : Color.create(backend.primaryText)
+                                loadEffect: ImageViewLoadEffect.None
+                                preferredWidth: ui.du(5.0)
+                                preferredHeight: ui.du(5.0)
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                            }
+                        }
+                        Label {
+                            topMargin: ui.du(0.8)
+                            horizontalAlignment: HorizontalAlignment.Center
+                            text: backend.callSpeaker ? "Speaker" : "Earpiece"
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
                             }
                         }
                     }
 
                     Container {
+                        verticalAlignment: VerticalAlignment.Center
                         layoutProperties: StackLayoutProperties {
                             spaceQuota: 1
                         }
-                        Button {
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    backend.hangupCall();
+                                }
+                            }
+                        ]
+                        Container {
+                            horizontalAlignment: HorizontalAlignment.Center
+                            preferredWidth: ui.du(11.2)
+                            preferredHeight: ui.du(11.2)
+                            layout: DockLayout {
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: Color.create("#EF4444")
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/ic_hangup.png"
+                                filterColor: Color.White
+                                loadEffect: ImageViewLoadEffect.None
+                                preferredWidth: ui.du(5.4)
+                                preferredHeight: ui.du(5.4)
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                            }
+                        }
+                        Label {
+                            topMargin: ui.du(0.8)
+                            horizontalAlignment: HorizontalAlignment.Center
                             text: "End"
-                            horizontalAlignment: HorizontalAlignment.Fill
-                            onClicked: {
-                                backend.hangupCall();
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
                             }
                         }
                     }
