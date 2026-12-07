@@ -23,7 +23,7 @@ static const char *HUB_SERVICE_URL   = "com.NhatLee.MessengerX.hub";
 static const char *HUB_INVOKE_TARGET = "com.NhatLee.MessengerX";
 static const char *HUB_MIME_TYPE     = "application/vnd.messengerx.hub.chat";
 static const long long HUB_CATEGORY_ID = 1;
-static const int HUB_SCHEMA_VERSION  = 4;
+static const int HUB_SCHEMA_VERSION  = 5;
 
 static const unsigned int HUB_CONTEXT_STATE_READ   = 0x01;
 static const unsigned int HUB_CONTEXT_STATE_UNREAD = 0x02;
@@ -158,7 +158,7 @@ bool HubIntegration::init()
         qDebug() << "[Hub] reusing existing UDS account" << ACCOUNT_ID;
         return true;
     }
-    if (prevSchema > 0 && prevSchema < HUB_SCHEMA_VERSION) {
+    if (prevSchema < HUB_SCHEMA_VERSION) {
         const int oldRmRc = uds_account_removed(m_udsHandle, 525252001LL);
         qDebug() << "[Hub] removed old account 525252001 rc=" << oldRmRc;
     }
