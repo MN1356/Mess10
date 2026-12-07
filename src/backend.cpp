@@ -9,10 +9,12 @@
 #include <bb/device/DisplayInfo>
 #include <bb/device/DisplayTechnology>
 #include <bb/platform/Notification>
+#include <bb/platform/NotificationDialog>
 #include <bb/system/CardDoneMessage>
 #include <bb/system/Clipboard>
 #include <bb/system/InvokeManager>
 #include <bb/system/InvokeRequest>
+#include <bb/system/SystemUiButton>
 #include <bps/geolocation.h>
 #include <QCoreApplication>
 #include <QDate>
@@ -43,6 +45,9 @@ Backend::Backend(QObject *parent)
     , m_callAudio(new CallAudioPlayer(this))
     , m_hub(new HubIntegration(this))
     , m_invoke(new bb::system::InvokeManager(this))
+    , m_callNotifDialog(0)
+    , m_callNotifAcceptBtn(0)
+    , m_callNotifDeclineBtn(0)
     , m_callMuted(false)
     , m_callSpeaker(false)
     , m_callMinimized(false)
@@ -152,6 +157,7 @@ void Backend::shutdown()
     }
     m_shuttingDown = true;
     m_healthTimer->stop();
+    dismissIncomingCallDialog();
     cancelVoiceRecord();
     if (m_callAudio) {
         m_callAudio->stopPlayback();
@@ -1770,6 +1776,7 @@ void Backend::onStartCallFinished()
 
 void Backend::acceptCall()
 {
+    dismissIncomingCallDialog();
     m_callMuted = false;
     m_callSpeaker = false;
     m_callMinimized = false;
@@ -1821,6 +1828,7 @@ void Backend::onAcceptCallFinished()
 
 void Backend::hangupCall()
 {
+    dismissIncomingCallDialog();
     m_callAudio->stopPlayback();
     m_callDurationTimer->stop();
     m_callSeconds = 0;
@@ -1989,7 +1997,11 @@ void Backend::onEventsFinished()
                     m_callType = "voice";
                 }
                 emit callChanged();
+                if (st == "ringing" && !m_appFullscreen) {
+                    showIncomingCallDialog(m_callCallerName, m_callType);
+                }
             } else if (st == "connected") {
+                dismissIncomingCallDialog();
                 if (m_callState != "connected") {
                     m_callState = "connected";
                     m_callSeconds = 0;
@@ -2000,6 +2012,7 @@ void Backend::onEventsFinished()
                     }
                 }
             } else if (st == "dismissed" || st == "ended") {
+                dismissIncomingCallDialog();
                 m_callAudio->stopPlayback();
                 m_callDurationTimer->stop();
                 m_callSeconds = 0;
@@ -2655,9 +2668,75 @@ void Backend::clearThreadNotification(const QString &threadId)
     bb::platform::Notification::deleteFromInbox(key);
 }
 
+void Backend::dismissIncomingCallDialog()
+{
+    if (!m_callNotifDialog) {
+        m_callNotifAcceptBtn = 0;
+        m_callNotifDeclineBtn = 0;
+        return;
+    }
+    bb::platform::NotificationDialog *dlg = m_callNotifDialog;
+    m_callNotifDialog = 0;
+    m_callNotifAcceptBtn = 0;
+    m_callNotifDeclineBtn = 0;
+    dlg->disconnect(this);
+    dlg->cancel();
+    dlg->deleteLater();
+}
+
+void Backend::showIncomingCallDialog(const QString &callerName, const QString &callType)
+{
+    dismissIncomingCallDialog();
+    m_callNotifDialog = new bb::platform::NotificationDialog(this);
+    m_callNotifDialog->setTitle(callType == "video"
+        ? QString("Incoming video call — Messenger10")
+        : QString("Incoming voice call — Messenger10"));
+    m_callNotifDialog->setBody(callerName.trimmed().isEmpty() ? QString("Messenger call") : callerName.trimmed());
+    m_callNotifDialog->setRepeat(true);
+
+    m_callNotifAcceptBtn = new bb::system::SystemUiButton("Answer");
+    m_callNotifDeclineBtn = new bb::system::SystemUiButton("Decline");
+
+    bb::system::InvokeRequest acceptReq;
+    acceptReq.setTarget("io.github.nhatu3rn.messengerbb10");
+    acceptReq.setAction("bb.action.OPEN");
+    acceptReq.setMimeType("text/plain");
+    acceptReq.setData(QByteArray("call_accept"));
+
+    m_callNotifDialog->appendButton(m_callNotifAcceptBtn, acceptReq);
+    m_callNotifDialog->appendButton(m_callNotifDeclineBtn);
+
+    connect(m_callNotifDialog, SIGNAL(finished(bb::platform::NotificationResult::Type)),
+            this, SLOT(onIncomingCallDialogFinished(bb::platform::NotificationResult::Type)));
+    m_callNotifDialog->show();
+}
+
+void Backend::onIncomingCallDialogFinished(bb::platform::NotificationResult::Type result)
+{
+    if (!m_callNotifDialog) {
+        return;
+    }
+    bb::system::SystemUiButton *sel = m_callNotifDialog->buttonSelection();
+    bool wasAccept = (m_callNotifAcceptBtn && sel == m_callNotifAcceptBtn);
+    bool wasDecline = (m_callNotifDeclineBtn && sel == m_callNotifDeclineBtn);
+    dismissIncomingCallDialog();
+
+    if (result == bb::platform::NotificationResult::Error) {
+        return;
+    }
+    if (wasDecline && m_callState == "ringing") {
+        hangupCall();
+        return;
+    }
+    if (wasAccept && m_callState == "ringing") {
+        acceptCall();
+    }
+}
+
 void Backend::onAppFullscreen()
 {
     m_appFullscreen = true;
+    dismissIncomingCallDialog();
     if (!m_activeThreadId.isEmpty()) {
         clearThreadNotification(m_activeThreadId);
     }
@@ -2728,6 +2807,12 @@ void Backend::onInvoked(const bb::system::InvokeRequest &req)
     }
     if (action == "bb.action.OPEN" || action == "bb.action.VIEW") {
         const QString tid = extractThreadIdFromInvoke(req);
+        if (tid == QLatin1String("call_accept")) {
+            if (m_callState == "ringing") {
+                acceptCall();
+            }
+            return;
+        }
         if (tid.isEmpty()) {
             return;
         }

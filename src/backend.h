@@ -7,6 +7,7 @@
 
 #include <bb/cascades/ArrayDataModel>
 #include <bb/cascades/DataModel>
+#include <bb/platform/NotificationResult>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QObject>
@@ -16,10 +17,14 @@
 #include <QVariantMap>
 
 namespace bb {
+namespace platform {
+class NotificationDialog;
+}
 namespace system {
 class CardDoneMessage;
 class InvokeManager;
 class InvokeRequest;
+class SystemUiButton;
 }
 }
 
@@ -286,6 +291,7 @@ private Q_SLOTS:
     void onInvoked(const bb::system::InvokeRequest &req);
     void onChildCardDone(const bb::system::CardDoneMessage &message);
     void onGeoTimeout();
+    void onIncomingCallDialogFinished(bb::platform::NotificationResult::Type result);
     void onVoiceTick();
 
 public:
@@ -298,6 +304,8 @@ private:
     void setBusy(bool b);
     void postMessageNotification(const QString &threadId, const QVariantMap &msg);
     void clearThreadNotification(const QString &threadId);
+    void showIncomingCallDialog(const QString &callerName, const QString &callType);
+    void dismissIncomingCallDialog();
     void tryOpenPendingThread();
     QVariantMap findThreadById(const QString &threadId) const;
     void applyStatusMap(const QVariantMap &m);
@@ -322,6 +330,9 @@ private:
     CallAudioPlayer *m_callAudio;
     HubIntegration *m_hub;
     bb::system::InvokeManager *m_invoke;
+    bb::platform::NotificationDialog *m_callNotifDialog;
+    bb::system::SystemUiButton *m_callNotifAcceptBtn;
+    bb::system::SystemUiButton *m_callNotifDeclineBtn;
 
     QString m_callState;
     QString m_callCallerName;
