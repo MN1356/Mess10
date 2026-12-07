@@ -770,6 +770,45 @@ func mimeForOutgoingExt(ext string) string {
 	return ""
 }
 
+func resolvePathForCheck(p string) string {
+	cleaned := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		cleaned = resolved
+	}
+	if abs, err := filepath.Abs(cleaned); err == nil {
+		return abs
+	}
+	return cleaned
+}
+
+func pathWithinDir(target, dir string) bool {
+	if target == "" || dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(dir, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func isBlockedOutgoingPath(filePath, blockedDataDir string) bool {
+	cleaned := strings.TrimSpace(strings.TrimPrefix(filePath, "file://"))
+	if cleaned == "" {
+		return false
+	}
+	target := resolvePathForCheck(cleaned)
+	if blockedDataDir != "" && pathWithinDir(target, resolvePathForCheck(blockedDataDir)) {
+		return true
+	}
+	for _, sysDir := range []string{"/etc", "/proc", "/dev", "/var/rootdata"} {
+		if pathWithinDir(target, resolvePathForCheck(sysDir)) {
+			return true
+		}
+	}
+	return false
+}
+
 func readOutgoingMedia(filePath string) (*outgoingMediaData, error) {
 	cleaned := strings.TrimSpace(strings.TrimPrefix(filePath, "file://"))
 	if cleaned == "" {

@@ -419,8 +419,39 @@ Sheet {
                             preferredHeight: ui.du(52)
                             url: backend.nativeStepType == "recaptcha" ? backend.nativeWebviewUrl : ""
                             settings.javaScriptEnabled: true
+                            function isAllowedRecaptchaUrl(u) {
+                                var s = ("" + u).toLowerCase();
+                                if (s.indexOf("https://") !== 0) {
+                                    return false;
+                                }
+                                var rest = s.substring(8);
+                                var cut = rest.length;
+                                var sep;
+                                sep = rest.indexOf("/"); if (sep >= 0 && sep < cut) cut = sep;
+                                sep = rest.indexOf("?"); if (sep >= 0 && sep < cut) cut = sep;
+                                sep = rest.indexOf("#"); if (sep >= 0 && sep < cut) cut = sep;
+                                var host = rest.substring(0, cut);
+                                var at = host.lastIndexOf("@");
+                                if (at >= 0) {
+                                    return false;
+                                }
+                                var colon = host.indexOf(":");
+                                if (colon >= 0) {
+                                    host = host.substring(0, colon);
+                                }
+                                var allowed = ["facebook.com", "fbcdn.net", "google.com", "gstatic.com", "recaptcha.net"];
+                                for (var i = 0; i < allowed.length; i++) {
+                                    var d = allowed[i];
+                                    var suffix = "." + d;
+                                    var pos = host.length - suffix.length;
+                                    if (host === d || (pos > 0 && host.indexOf(suffix, pos) === pos)) {
+                                        return true;
+                                    }
+                                }
+                                return false;
+                            }
                             onLoadingChanged: {
-                                if (loadRequest.status == WebLoadStatus.Succeeded) {
+                                if (loadRequest.status == WebLoadStatus.Succeeded && isAllowedRecaptchaUrl(loadRequest.url)) {
                                     recaptchaWebView.evaluateJavaScript(
                                         "window.FbLoginRecaptcha={onRecaptcha:function(d){try{var p=(typeof d==='string')?JSON.parse(d):d;var t=(p&&p['g-recaptcha-response'])?p['g-recaptcha-response']:'';if(t){navigator.cascades.postMessage('recaptcha_token:'+t);}}catch(e){}}};",
                                         JavaScriptWorld.Normal
@@ -428,7 +459,7 @@ Sheet {
                                 }
                             }
                             onMessageReceived: {
-                                if (message && message.data) {
+                                if (message && message.data && isAllowedRecaptchaUrl(recaptchaWebView.url)) {
                                     var msgStr = "" + message.data;
                                     if (msgStr.indexOf("recaptcha_token:") === 0 && !backend.busy) {
                                         var tok = msgStr.substring(16);

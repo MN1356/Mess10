@@ -44,6 +44,15 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+static QByteArray readDaemonAuthToken()
+{
+    QFile f(QDir::homePath() + "/messenger-data/api.token");
+    if (!f.open(QIODevice::ReadOnly)) {
+        return QByteArray();
+    }
+    return f.readAll().trimmed();
+}
+
 static void sendSyncLoopbackHangup()
 {
     int fd = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -61,12 +70,15 @@ static void sendSyncLoopbackHangup()
     addr.sin_port = htons(18080);
     addr.sin_addr.s_addr = ::inet_addr("127.0.0.1");
     if (::connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == 0) {
-        static const char kReq[] =
-            "POST /call/hangup HTTP/1.0\r\n"
-            "Host: 127.0.0.1:18080\r\n"
-            "Content-Type: application/json\r\n"
-            "Content-Length: 2\r\n\r\n{}";
-        ::send(fd, kReq, sizeof(kReq) - 1, 0);
+        QByteArray req = "POST /call/hangup HTTP/1.0\r\n"
+                         "Host: 127.0.0.1:18080\r\n";
+        const QByteArray tok = readDaemonAuthToken();
+        if (!tok.isEmpty()) {
+            req += "X-MessengerX-Token: " + tok + "\r\n";
+        }
+        req += "Content-Type: application/json\r\n"
+               "Content-Length: 2\r\n\r\n{}";
+        ::send(fd, req.constData(), static_cast<size_t>(req.size()), 0);
         char buf[256];
         ::recv(fd, buf, sizeof(buf), 0);
     }
@@ -673,6 +685,10 @@ void Backend::setBusy(bool b)
 QNetworkReply *Backend::getRequest(const QString &path)
 {
     QNetworkRequest req(QUrl(m_baseUrl + path));
+    const QByteArray tok = readDaemonAuthToken();
+    if (!tok.isEmpty()) {
+        req.setRawHeader("X-MessengerX-Token", tok);
+    }
     return m_nam->get(req);
 }
 
@@ -683,6 +699,10 @@ QNetworkReply *Backend::postJson(const QString &path, const QVariantMap &payload
     jda.saveToBuffer(QVariant(payload), &body);
     QNetworkRequest req(QUrl(m_baseUrl + path));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    const QByteArray tok = readDaemonAuthToken();
+    if (!tok.isEmpty()) {
+        req.setRawHeader("X-MessengerX-Token", tok);
+    }
     return m_nam->post(req, body);
 }
 

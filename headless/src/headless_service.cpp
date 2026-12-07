@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QLatin1String>
 #include <QNetworkRequest>
@@ -225,9 +226,22 @@ bool HeadlessService::isUiForeground() const
     return locked;
 }
 
+static QByteArray readDaemonAuthToken()
+{
+    QFile f(QDir::homePath() + "/messenger-data/api.token");
+    if (!f.open(QIODevice::ReadOnly)) {
+        return QByteArray();
+    }
+    return f.readAll().trimmed();
+}
+
 QNetworkReply *HeadlessService::getRequest(const QString &path)
 {
     QNetworkRequest req(QUrl(m_baseUrl + path));
+    const QByteArray tok = readDaemonAuthToken();
+    if (!tok.isEmpty()) {
+        req.setRawHeader("X-MessengerX-Token", tok);
+    }
     return m_nam->get(req);
 }
 
@@ -235,6 +249,10 @@ QNetworkReply *HeadlessService::postJson(const QString &path, const QVariantMap 
 {
     QNetworkRequest req(QUrl(m_baseUrl + path));
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    const QByteArray tok = readDaemonAuthToken();
+    if (!tok.isEmpty()) {
+        req.setRawHeader("X-MessengerX-Token", tok);
+    }
     QByteArray body = "{}";
     if (!payload.isEmpty()) {
         JsonDataAccess jda;

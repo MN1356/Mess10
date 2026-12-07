@@ -123,19 +123,25 @@ void MemoryPatch::runRoot(const QString &commands, const QString &zip)
     }
     m_process.write(
         "cd /\n"
-        "export M10_OUT=/var/tmp/m10-patch.$$\n"
-        "H=/var/tmp/m10-install-patcher.$$\n"
-        "cp \"$M10_PATCHER\" \"$H\" && chmod 755 \"$H\" && /proc/boot/pathtrust \"!$H\" >/dev/null 2>&1\n"
+        "umask 077\n"
+        "D=$(mktemp -d /var/tmp/m10-patch.XXXXXX 2>/dev/null)\n"
+        "if [ -z \"$D\" ] || [ ! -d \"$D\" ]; then\n"
+        "D=/var/rootdata/.m10-patch.$$\n"
+        "rm -rf \"$D\" && mkdir -m 700 \"$D\" || exit 1\n"
+        "fi\n"
+        "export M10_OUT=\"$D/out\"\n"
+        "H=\"$D/m10-install-patcher\"\n"
+        "cp \"$M10_PATCHER\" \"$H\" && chmod 700 \"$H\" && /proc/boot/pathtrust \"!$H\" >/dev/null 2>&1\n"
         "if ! \"$H\" sh -c 'sh -c \"$M10_CMD\" </dev/null >\"$M10_OUT\" 2>&1; "
         "mv \"$M10_OUT\" \"$M10_OUT.done\"' </dev/null >/dev/null 2>&1; then\n"
         "echo \"Could not start commands via m10-install-patcher.\"\n"
-        "rm -f \"$H\"\n"
+        "rm -rf \"$D\"\n"
         "exit\n"
         "fi\n"
         "rm -f \"$H\"\n"
         "while [ ! -f \"$M10_OUT.done\" ]; do sleep 1; done\n"
         "cat \"$M10_OUT.done\"\n"
-        "rm -f \"$M10_OUT.done\"\n");
+        "rm -rf \"$D\"\n");
     m_process.closeWriteChannel();
 }
 

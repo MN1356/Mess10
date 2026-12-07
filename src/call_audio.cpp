@@ -1,6 +1,8 @@
 #include "call_audio.h"
 
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QVector>
 
 #include <arpa/inet.h>
@@ -22,6 +24,15 @@
 #include <cstring>
 
 namespace {
+
+QByteArray readDaemonToken()
+{
+    QFile f(QDir::homePath() + "/messenger-data/api.token");
+    if (!f.open(QIODevice::ReadOnly)) {
+        return QByteArray();
+    }
+    return f.readAll().trimmed();
+}
 
 const int kOpusRate = 16000;
 const int kCaptureNativeRate = 48000;
@@ -667,8 +678,13 @@ void CallAudioPlayer::run()
     }
 
     {
-        QByteArray req = QString("GET /call/audio/rx HTTP/1.0\r\nHost: %1:%2\r\n\r\n")
-                             .arg(host).arg(port).toAscii();
+        QByteArray tokHdr;
+        const QByteArray tok = readDaemonToken();
+        if (!tok.isEmpty()) {
+            tokHdr = "X-MessengerX-Token: " + tok + "\r\n";
+        }
+        QByteArray req = QString("GET /call/audio/rx HTTP/1.0\r\nHost: %1:%2\r\n")
+                             .arg(host).arg(port).toAscii() + tokHdr + "\r\n";
         if (!sendExact(rxFd, req.constData(), static_cast<size_t>(req.size()), &m_stop)) {
             qWarning() << "[CallAudio] rx send() failed:" << errno;
             goto cleanup;
@@ -700,12 +716,18 @@ void CallAudioPlayer::run()
         m_txSockFd = txFd;
     }
     {
+        QByteArray tokHdr;
+        const QByteArray tok = readDaemonToken();
+        if (!tok.isEmpty()) {
+            tokHdr = "X-MessengerX-Token: " + tok + "\r\n";
+        }
         QByteArray txReq = QString(
             "POST /call/audio/tx HTTP/1.1\r\n"
-            "Host: %1:%2\r\n"
-            "Transfer-Encoding: chunked\r\n"
-            "Content-Type: application/octet-stream\r\n\r\n")
-                               .arg(host).arg(port).toAscii();
+            "Host: %1:%2\r\n")
+                               .arg(host).arg(port).toAscii() +
+                           tokHdr +
+                           "Transfer-Encoding: chunked\r\n"
+                           "Content-Type: application/octet-stream\r\n\r\n";
         if (!sendExact(txFd, txReq.constData(), static_cast<size_t>(txReq.size()), &m_stop)) {
             qWarning() << "[CallAudio] tx send header failed:" << errno;
             goto cleanup;

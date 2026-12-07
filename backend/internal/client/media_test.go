@@ -781,6 +781,30 @@ func TestReadOutgoingMediaValidation(t *testing.T) {
 	if _, err := readOutgoingMedia(exePath); err == nil {
 		t.Fatal("expected blocked executable extension error for .exe")
 	}
+
+	blockedData := filepath.Join(t.TempDir(), "messenger-data")
+	if err := os.MkdirAll(blockedData, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	secretFile := filepath.Join(blockedData, "state.json")
+	if err := os.WriteFile(secretFile, []byte(`{"xs":"secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !isBlockedOutgoingPath(secretFile, blockedData) {
+		t.Fatal("expected direct path inside data dir to be blocked")
+	}
+	linkPath := filepath.Join(dir, "leak.txt")
+	if err := os.Symlink(secretFile, linkPath); err == nil {
+		if !isBlockedOutgoingPath(linkPath, blockedData) {
+			t.Fatal("expected symlink pointing into data dir to be blocked")
+		}
+	}
+	if !isBlockedOutgoingPath("/etc/passwd", blockedData) {
+		t.Fatal("expected /etc/passwd to be blocked")
+	}
+	if isBlockedOutgoingPath(imgPath, blockedData) {
+		t.Fatal("expected regular media outside data dir to be allowed")
+	}
 }
 
 func TestIncomingTypingAndPresence(t *testing.T) {

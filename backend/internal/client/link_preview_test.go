@@ -70,6 +70,8 @@ func TestIsBlockedPreviewIP(t *testing.T) {
 		{"fe80::1", true},
 		{"fc00::1", true},
 		{"::ffff:127.0.0.1", true},
+		{"100.64.0.1", true},
+		{"100.127.255.254", true},
 		{"93.184.216.34", false},
 		{"8.8.8.8", false},
 		{"2606:4700:4700::1111", false},

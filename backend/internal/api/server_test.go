@@ -572,3 +572,40 @@ func TestAPIFlowAndLongPoll(t *testing.T) {
 		t.Fatalf("unexpected native complete step: code=%d step=%+v", res.StatusCode, doneStep)
 	}
 }
+
+func TestAPIAuthTokenMiddleware(t *testing.T) {
+	svc := newFakeService()
+	srv := httptest.NewServer(NewHandlerWithToken(svc, "secret-test-token"))
+	defer srv.Close()
+
+	res, err := http.Get(srv.URL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", res.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/threads", nil)
+	req.Header.Set("X-MessengerX-Token", "wrong-token")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 with wrong token, got %d", res.StatusCode)
+	}
+
+	req2, _ := http.NewRequest(http.MethodGet, srv.URL+"/health", nil)
+	req2.Header.Set("X-MessengerX-Token", "secret-test-token")
+	res, err = http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with valid token, got %d", res.StatusCode)
+	}
+}

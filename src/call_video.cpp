@@ -1,6 +1,8 @@
 #include "call_video.h"
 
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QWaitCondition>
 
 #include <arpa/inet.h>
@@ -21,6 +23,15 @@
 #include <cstring>
 
 namespace {
+
+QByteArray readDaemonToken()
+{
+    QFile f(QDir::homePath() + "/messenger-data/api.token");
+    if (!f.open(QIODevice::ReadOnly)) {
+        return QByteArray();
+    }
+    return f.readAll().trimmed();
+}
 
 typedef void *(*FnDecOpen)();
 typedef void (*FnDecClose)(void *ctx);
@@ -597,12 +608,18 @@ protected:
                         }
                         m_txFd = fd;
                     }
+                    QByteArray tokHdr;
+                    const QByteArray tok = readDaemonToken();
+                    if (!tok.isEmpty()) {
+                        tokHdr = "X-MessengerX-Token: " + tok + "\r\n";
+                    }
                     QByteArray txReq = QString(
                         "POST /call/video/tx HTTP/1.1\r\n"
-                        "Host: %1:%2\r\n"
-                        "Transfer-Encoding: chunked\r\n"
-                        "Content-Type: application/octet-stream\r\n\r\n")
-                                           .arg(txHost).arg(txPort).toAscii();
+                        "Host: %1:%2\r\n")
+                                           .arg(txHost).arg(txPort).toAscii() +
+                                       tokHdr +
+                                       "Transfer-Encoding: chunked\r\n"
+                                       "Content-Type: application/octet-stream\r\n\r\n";
                     if (!sendExact(fd, txReq.constData(), static_cast<size_t>(txReq.size()), &m_stop)) {
                         qWarning() << "[CallVideoTX] send header failed:" << errno;
                         break;
@@ -939,8 +956,13 @@ void CallVideoPlayer::run()
         m_sockFd = fd;
     }
 
-    QByteArray req = QString("GET /call/video/rx HTTP/1.0\r\nHost: %1:%2\r\n\r\n")
-                         .arg(host).arg(port).toAscii();
+    QByteArray tokHdr;
+    const QByteArray tok = readDaemonToken();
+    if (!tok.isEmpty()) {
+        tokHdr = "X-MessengerX-Token: " + tok + "\r\n";
+    }
+    QByteArray req = QString("GET /call/video/rx HTTP/1.0\r\nHost: %1:%2\r\n")
+                         .arg(host).arg(port).toAscii() + tokHdr + "\r\n";
     if (!sendExact(fd, req.constData(), static_cast<size_t>(req.size()), &m_stop)) {
         qWarning() << "[CallVideo] send() failed:" << errno;
         goto cleanup;

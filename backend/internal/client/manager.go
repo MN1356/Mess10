@@ -1707,6 +1707,13 @@ func (m *Manager) SendMediaWithOptions(ctx context.Context, threadID int64, file
 	if threadID <= 0 {
 		return nil, fmt.Errorf("%w: invalid thread id", ErrBadInput)
 	}
+	blockedDir := ""
+	if m.store != nil {
+		blockedDir = m.store.Dir()
+	}
+	if isBlockedOutgoingPath(filePath, blockedDir) {
+		return nil, fmt.Errorf("%w: access to internal path is denied", ErrBadInput)
+	}
 	media, err := readOutgoingMedia(filePath)
 	if err != nil {
 		return nil, err

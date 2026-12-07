@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -46,8 +47,13 @@ type Service interface {
 	Logs() string
 }
 
-// NewHandler returns an http.Handler serving all daemon REST and long-poll endpoints.
+// NewHandler returns an http.Handler serving all daemon REST and long-poll endpoints without auth.
 func NewHandler(svc Service) http.Handler {
+	return NewHandlerWithToken(svc, "")
+}
+
+// NewHandlerWithToken returns an http.Handler that enforces X-MessengerX-Token when authToken is non-empty.
+func NewHandlerWithToken(svc Service, authToken string) http.Handler {
 	mux := http.NewServeMux()
 	h := &handler{svc: svc}
 	mux.HandleFunc("GET /health", h.health)
@@ -78,7 +84,18 @@ func NewHandler(svc Service) http.Handler {
 	mux.HandleFunc("POST /call/video/tx", h.callVideoTx)
 	mux.HandleFunc("GET /logs", h.logs)
 	mux.HandleFunc("GET /events", h.events)
-	return mux
+	if authToken == "" {
+		return mux
+	}
+	expected := []byte(authToken)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("X-MessengerX-Token")
+		if subtle.ConstantTimeCompare([]byte(got), expected) != 1 {
+			writeErr(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 type handler struct {

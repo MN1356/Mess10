@@ -35,9 +35,10 @@ type linkPreviewTarget struct {
 }
 
 var (
-	metaTagRe   = regexp.MustCompile(`(?is)<meta\b[^>]*>`)
-	metaAttrRe  = regexp.MustCompile("(?is)([a-zA-Z0-9:_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))")
-	htmlTitleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	metaTagRe       = regexp.MustCompile(`(?is)<meta\b[^>]*>`)
+	metaAttrRe      = regexp.MustCompile("(?is)([a-zA-Z0-9:_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))")
+	htmlTitleRe     = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	_, cgnatNet, _  = net.ParseCIDR("100.64.0.0/10")
 )
 
 func isBlockedPreviewIP(ip net.IP) bool {
@@ -46,6 +47,9 @@ func isBlockedPreviewIP(ip net.IP) bool {
 	}
 	if ip4 := ip.To4(); ip4 != nil {
 		ip = ip4
+	}
+	if cgnatNet != nil && cgnatNet.Contains(ip) {
+		return true
 	}
 	return ip.IsLoopback() ||
 		ip.IsPrivate() ||
