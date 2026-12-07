@@ -207,6 +207,11 @@ type Manager struct {
 	avatarInFlight       map[string]bool
 	avatarSem            chan struct{}
 	avatarBackfillMu     sync.Mutex
+	linkPreviewMu        sync.Mutex
+	linkPreviewCache     map[string]*linkPreviewData
+	linkPreviewInFlight  map[string]bool
+	linkPreviewWaiters   map[string][]linkPreviewTarget
+	linkPreviewSem       chan struct{}
 	snippetBackfillMu    sync.Mutex
 	snippetBackfillTried map[int64]bool
 	persistMu            sync.Mutex
@@ -247,6 +252,10 @@ func NewManager(st *store.Store, logger zerolog.Logger, logs *logbuf.RingWriter)
 		avatarLookupsTried:   make(map[int64]bool),
 		avatarInFlight:       make(map[string]bool),
 		avatarSem:            make(chan struct{}, 4),
+		linkPreviewCache:     make(map[string]*linkPreviewData),
+		linkPreviewInFlight:  make(map[string]bool),
+		linkPreviewWaiters:   make(map[string][]linkPreviewTarget),
+		linkPreviewSem:       make(chan struct{}, linkPreviewConcurrency),
 		snippetBackfillTried: make(map[int64]bool),
 		lastSavedCookies:   make(map[string]string),
 		messages:           make(map[int64][]*Message),
@@ -901,6 +910,7 @@ func (m *Manager) Messages(ctx context.Context, threadID int64) ([]Message, bool
 	}
 	m.subscribePresenceForThread(threadID)
 	m.resolveUnknownSenders(threadID)
+	m.enrichThreadLinkPreviews(threadID)
 
 	isEncrypted := th != nil && th.Encrypted
 	if !tried && connected {
@@ -4839,5 +4849,8 @@ func (m *Manager) upsertMessageLocked(msg *Message, publish bool) {
 	if publish {
 		cp := cloneMessage(msg)
 		m.pushEventLocked(Event{Type: "message", ThreadID: msg.ThreadID, Message: &cp})
+		if msg.LinkURL != "" && (msg.LinkTitle == "" || msg.LinkDesc == "" || msg.LinkImagePath == "") {
+			go m.scheduleLinkPreview(msg.ThreadID, msg.ID, msg.LinkURL)
+		}
 	}
 }
