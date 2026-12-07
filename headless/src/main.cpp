@@ -15,7 +15,11 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+static const char *kSharedLogDir = "/accounts/1000/shared/documents";
+static const char *kSharedLogPath = "/accounts/1000/shared/documents/MessengerX.log";
+
 static QFile *g_logFile = 0;
+static QFile *g_sharedLogFile = 0;
 
 static void headlessMessageHandler(QtMsgType type, const char *msg)
 {
@@ -26,24 +30,38 @@ static void headlessMessageHandler(QtMsgType type, const char *msg)
         QIODevice::OpenMode mode = QIODevice::WriteOnly | QIODevice::Text;
         mode |= (fi.exists() && fi.size() > 1024 * 1024) ? QIODevice::Truncate : QIODevice::Append;
         if (g_logFile->open(mode)) {
-            g_logFile->write(QString("\n===== Messenger10Headless started %1 =====\n")
+            g_logFile->write(QString("\n===== MessengerX Headless started %1 =====\n")
                                  .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"))
                                  .toUtf8());
             g_logFile->flush();
+        }
+    }
+    if (!g_sharedLogFile) {
+        QDir().mkpath(kSharedLogDir);
+        g_sharedLogFile = new QFile(kSharedLogPath);
+        const QFileInfo sfi(kSharedLogPath);
+        QIODevice::OpenMode smode = QIODevice::WriteOnly | QIODevice::Text;
+        smode |= (sfi.exists() && sfi.size() > 2 * 1024 * 1024) ? QIODevice::Truncate : QIODevice::Append;
+        if (g_sharedLogFile->open(smode)) {
+            g_sharedLogFile->write(QString("\n===== MessengerX Headless started %1 =====\n")
+                                       .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"))
+                                       .toUtf8());
+            g_sharedLogFile->flush();
         }
     }
     const char *lvl = (type == QtWarningMsg)  ? "WARN"
                     : (type == QtCriticalMsg) ? "ERROR"
                     : (type == QtFatalMsg)    ? "FATAL"
                                               : "DEBUG";
-    const QByteArray line = QString("[%1] [%2] %3\n")
-                                .arg(QDateTime::currentDateTime().toString("HH:mm:ss.zzz"))
-                                .arg(lvl)
-                                .arg(QString::fromUtf8(msg))
-                                .toUtf8();
+    const QString ts = QDateTime::currentDateTime().toString("HH:mm:ss.zzz");
+    const QString text = QString::fromUtf8(msg ? msg : "");
     if (g_logFile && g_logFile->isOpen()) {
-        g_logFile->write(line);
+        g_logFile->write(QString("[%1] [%2] %3\n").arg(ts, lvl, text).toUtf8());
         g_logFile->flush();
+    }
+    if (g_sharedLogFile && g_sharedLogFile->isOpen()) {
+        g_sharedLogFile->write(QString("[%1] [HL/%2] %3\n").arg(ts, lvl, text).toUtf8());
+        g_sharedLogFile->flush();
     }
     if (type == QtFatalMsg) {
         abort();
