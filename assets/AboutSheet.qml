@@ -273,7 +273,7 @@ Sheet {
                 imageSource: "asset:///icons/ic_link.png"
                 ActionBar.placement: ActionBarPlacement.Signature
                 onTriggered: {
-                    backend.openUrl("https://github.com/MN1356/Messenger10");
+                    backend.openUrl("https://github.com/MN1356/Mess10");
                 }
             }
         ]
