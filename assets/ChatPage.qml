@@ -434,6 +434,25 @@ Page {
             }
             dataModel: backend.messagesModel
 
+            attachedObjects: [
+                ListScrollStateHandler {
+                    id: msgScrollHandler
+                    property bool userScrolled: false
+                    onScrollingChanged: {
+                        if (scrolling) {
+                            userScrolled = true;
+                        } else if (atEnd && userScrolled && backend.hasMoreHistory && !backend.busy) {
+                            backend.loadOlderMessages();
+                        }
+                    }
+                    onAtEndChanged: {
+                        if (atEnd && userScrolled && backend.hasMoreHistory && !backend.busy) {
+                            backend.loadOlderMessages();
+                        }
+                    }
+                }
+            ]
+
             function itemType(data, indexPath) {
                 if (data && data.row_type == "date") {
                     return "date";

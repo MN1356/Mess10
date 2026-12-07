@@ -1341,7 +1341,7 @@ void Backend::openThread(const QString &threadId, const QString &threadName, boo
 
 void Backend::loadOlderMessages()
 {
-    if (m_activeThreadId.isEmpty()) {
+    if (m_activeThreadId.isEmpty() || m_busy || !m_hasMoreHistory) {
         return;
     }
     m_chatError.clear();
