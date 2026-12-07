@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <!-- Do NOT change <id> or Hub invoke target IDs; changing them creates permanent ghost Hub accounts on BB10. -->
     <id>com.NhatLee.MessengerX</id>
     <name>MessengerX</name>
     <versionNumber>0.1.0</versionNumber>

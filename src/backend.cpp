@@ -1257,6 +1257,9 @@ void Backend::onLogoutFinished()
     QSettings settings("Nhatu3rn", "Messenger10");
     settings.remove("cookies");
     settings.sync();
+    if (m_hub) {
+        m_hub->clearAllItems();
+    }
     m_activeThreadId.clear();
     m_activeThreadName.clear();
     m_activeThreadAvatarUrl.clear();

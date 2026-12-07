@@ -26,6 +26,7 @@ public:
                       const QString &preview,
                       qint64 timestampMs);
     void removeThreadItem(const QString &threadId);
+    void clearAllItems();
 
     static const char *ACTION_OPEN;
     static const char *ACTION_MARK_READ;
@@ -63,6 +64,7 @@ private:
     bool m_initAttempted;
     qint64 m_lastInitAttemptMs;
 
+    // Do NOT change ACCOUNT_ID: changing it on BB10 OS 10.3.x leaves permanent ghost Hub accounts.
     static const long long ACCOUNT_ID = 525252002LL;
 };
 

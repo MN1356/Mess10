@@ -10,6 +10,11 @@
 #include <QSettings>
 #include <QStringList>
 
+#include <cstring>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+
 static const char *HUB_ICON_FILE        = "ic_hub.png";
 static const char *HUB_ICON_UNREAD_FILE = "ic_hub_unread.png";
 static const char *HUB_ICON_IN_UNREAD   = "ic_hub_in_unread.png";
@@ -19,6 +24,7 @@ static const char *HUB_ICON_OPEN        = "ic_hub_open.png";
 static const char *HUB_ICON_MARK_READ   = "ic_hub_mark_read.png";
 static const char *HUB_ICON_MARK_UNREAD = "ic_hub_mark_unread.png";
 
+// Do NOT change HUB_SERVICE_URL or HUB_INVOKE_TARGET: changing UDS IDs leaves ghost Hub accounts on BB10.
 static const char *HUB_SERVICE_URL   = "com.NhatLee.MessengerX.hub";
 static const char *HUB_INVOKE_TARGET = "com.NhatLee.MessengerX";
 static const char *HUB_MIME_TYPE     = "application/vnd.messengerx.hub.chat";
@@ -120,6 +126,37 @@ bool HubIntegration::isReady() const
     return m_ready;
 }
 
+namespace {
+
+class HubInitFileLock {
+public:
+    HubInitFileLock() : m_fd(-1) {
+        const QByteArray path = (QDir::homePath() + "/hub_init.lock").toLocal8Bit();
+        m_fd = ::open(path.constData(), O_RDWR | O_CREAT, 0600);
+        if (m_fd < 0) {
+            return;
+        }
+        struct flock fl;
+        std::memset(&fl, 0, sizeof(fl));
+        fl.l_type = F_WRLCK;
+        fl.l_whence = SEEK_SET;
+        fl.l_start = 0;
+        fl.l_len = 0;
+        while (::fcntl(m_fd, F_SETLKW, &fl) == -1 && errno == EINTR) {
+        }
+    }
+    ~HubInitFileLock() {
+        if (m_fd >= 0) {
+            ::close(m_fd);
+            m_fd = -1;
+        }
+    }
+private:
+    int m_fd;
+};
+
+} // namespace
+
 bool HubIntegration::init()
 {
     if (m_ready) {
@@ -131,6 +168,8 @@ bool HubIntegration::init()
     }
     m_initAttempted = true;
     m_lastInitAttemptMs = nowMs;
+    // Serialize UDS client/account setup between UI and Headless to avoid duplicate Hub registrations.
+    HubInitFileLock lock;
     dropConnection();
 
     uds_context_t handle = 0;
@@ -158,10 +197,6 @@ bool HubIntegration::init()
         qDebug() << "[Hub] reusing existing UDS account" << ACCOUNT_ID;
         return true;
     }
-    if (prevSchema < HUB_SCHEMA_VERSION) {
-        const int oldRmRc = uds_account_removed(m_udsHandle, 525252001LL);
-        qDebug() << "[Hub] removed old account 525252001 rc=" << oldRmRc;
-    }
 
     uds_account_data_t *account = uds_account_data_create();
     uds_account_data_set_id(account, ACCOUNT_ID);
@@ -175,7 +210,6 @@ bool HubIntegration::init()
     bool rebuiltFresh = false;
     rc = uds_account_updated(m_udsHandle, account);
     if (rc != UDS_SUCCESS) {
-        uds_account_removed(m_udsHandle, ACCOUNT_ID);
         rc = uds_account_added(m_udsHandle, account);
         rebuiltFresh = (rc == UDS_SUCCESS);
     }
@@ -430,4 +464,16 @@ void HubIntegration::removeThreadItem(const QString &threadId)
     if (!anyUnread()) {
         setAccountUnread(false);
     }
+}
+
+void HubIntegration::clearAllItems()
+{
+    if (init()) {
+        uds_items_removed_mimetype(m_udsHandle, ACCOUNT_ID, HUB_MIME_TYPE);
+        setAccountUnread(false);
+    }
+    m_items.clear();
+    QSettings s("Nhatu3rn", "Messenger10");
+    s.remove("hubItems");
+    s.sync();
 }
