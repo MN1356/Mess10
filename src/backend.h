@@ -362,6 +362,7 @@ private:
     QVariantMap normalizeThread(const QVariantMap &raw) const;
     QVariantMap normalizeMessage(const QVariantMap &raw) const;
     QString formatTimestamp(qint64 ms, bool dateIfOlder) const;
+    QString trKey(const char *key) const;
     QVariant parseJsonReply(QNetworkReply *reply, QString *errorOut) const;
     QNetworkReply *postJson(const QString &path, const QVariantMap &payload);
     QNetworkReply *getRequest(const QString &path);

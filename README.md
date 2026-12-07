@@ -3,38 +3,41 @@
 Native BlackBerry 10 (Cascades / Qt 4.8) client for Facebook Messenger, powered by an embedded Go (`messagix` + `whatsmeow`) daemon running natively on QNX ARMv7.
 
 ## Features
-- **Native Cascades UI**: tuned for 1:1 (Q10 / Classic / Passport) and 16:9 BB10 screens, with Dark OLED, Light Mode, Compact Mode, Account card, About sheet, and multi-language support.
-- **Standard & E2EE chats**: text, replies, long-press floating reactions (plus full emote picker), OpenGraph link previews, unsend, typing indicators, online/last-active presence, and 6-digit PIN E2EE history restore.
-- **Rich media**: photos, videos, audio, documents & ZIP archives (up to 25 MB), native Camera capture (`sys.camera.card`), Ogg/Opus voice notes, and GPS location sharing.
-- **Voice & Video calls**: outgoing & incoming E2EE WebRTC/SFrame calls with QNX ALSA 48 kHz + Opus/SpeexDSP audio, bidirectional H.264 video (`libcamapi` hardware encoder + `libq10video.so` decoder), mid-call voice-to-video upgrade, camera on/off + front/rear switch, and swappable PiP preview.
-- **BlackBerry 10 integration**: native BlackBerry Hub UDS account, Headless background service (with 128 MB root memory patch installer), Active Frame (`SceneCover`), and `bb.action.SHARE` invoke target.
+- **Native Cascades UI**: tuned for square (Q10 / Classic / Passport) and 16:9 BB10 screens with AMOLED Dark Mode, Light Mode, Compact Mode, and 12 UI languages.
+- **Standard & E2EE chats**: text messages, replies, emoji reactions, link previews, unsend, typing indicators, online status, and 6-digit PIN encrypted history restore.
+- **Rich media**: photos, videos, audio, files up to 25 MB, Camera capture, voice notes, and GPS location sharing.
+- **Voice & Video calls**: incoming & outgoing E2EE calls with Opus/SpeexDSP audio, bidirectional H.264 video, mid-call camera toggle/switch, and swappable PiP preview.
+- **BlackBerry 10 integration**: BlackBerry Hub notifications, Headless background service (with optional 128 MB memory patch), Active Frame, and system Share target.
 
 ## Project Structure
 ```text
 MessengerX/
-├── assets/              # Cascades QML screens and native BB10 icon pack
-├── src/                 # C++ Cascades UI, Hub UDS, voice recorder, audio & video bridges
-├── res_hub/             # Public 81x81 BlackBerry Hub icons
-├── lib/                 # Bundled QNX ARM shared libraries (libq10dsp.so, libq10video.so)
-├── backend/             # Go QNX ARMv7 Messenger/E2EE daemon + HTTP/event API
+├── assets/              # Cascades QML screens and icons
+├── src/                 # C++ Cascades UI, Hub UDS, voice, audio & video bridges
+├── headless/            # Background service entry point
+├── res_hub/             # 81x81 BlackBerry Hub icons
+├── lib/                 # Bundled QNX ARM shared libraries
+├── backend/             # Go QNX ARMv7 Messenger/E2EE daemon
 ├── third_party/         # Patched mautrix-meta dependency
-├── scripts/             # Backend & Opus cross-build scripts
 ├── bar-descriptor.xml   # BB10 package descriptor
 ├── messenger10.pro      # QMake project file
-├── build.sh             # Full BB10 build & BAR packager
 └── deploy.sh            # Deploy BAR to a BB10 device
 ```
 
 ## Build & Deploy
 ```bash
-# Build Go QNX ARM daemon + package build/messenger10.bar
+# Build Go QNX ARM daemon + package dev & release BARs
 ./build.sh --backend
 
 # Package UI-only changes
 ./build.sh
 
-# Deploy to BB10 device (prompts for device password or uses BB10_PASSWORD)
-./deploy.sh 192.168.0.100
+# Outputs:
+#   build/MessengerX-dev.bar      (development testing)
+#   build/MessengerX-release.bar  (release distribution)
+
+# Deploy dev build to a BB10 device
+./deploy.sh 192.168.0.100 build/MessengerX-dev.bar
 ```
 
 ## Credits & References

@@ -442,7 +442,7 @@ void Backend::toggleActiveThreadMuted()
     settings.setValue("ui/mutedThreads", QStringList(m_mutedThreads.toList()));
     settings.sync();
     emit activeThreadChanged();
-    emit toast(muted ? "Notifications muted" : "Notifications unmuted");
+    emit toast(muted ? trKey("toastMuted") : trKey("toastUnmuted"));
 }
 
 void Backend::openActiveThreadProfile()
@@ -620,7 +620,12 @@ void Backend::setCompactMode(bool on)
 void Backend::toggleCompactMode()
 {
     setCompactMode(!m_compactMode);
-    emit toast(m_compactMode ? QString("Compact Mode") : QString("Standard View"));
+    emit toast(m_compactMode ? trKey("toastCompactMode") : trKey("toastStandardView"));
+}
+
+QString Backend::trKey(const char *key) const
+{
+    return m_i18n.value(QLatin1String(key)).toString();
 }
 
 QString Backend::language() const
@@ -859,7 +864,7 @@ void Backend::login(const QString &xs, const QString &cUser, const QString &datr
 void Backend::loginBundle(const QString &xs, const QString &cUser, const QString &datr, const QString &rawCookies)
 {
     if (!m_daemonReady) {
-        m_lastError = "Local engine is still starting";
+        m_lastError = trKey("toastStarting");
         emit stateChanged();
         emit toast(m_lastError);
         return;
@@ -888,7 +893,7 @@ void Backend::loginBundle(const QString &xs, const QString &cUser, const QString
         && !extracted.value("datr").toString().isEmpty();
 
     if (cleanXs.isEmpty() || cleanCUser.isEmpty() || cleanDatr.isEmpty()) {
-        m_lastError = "Please paste full cookie JSON/header or enter xs, c_user, and datr";
+        m_lastError = trKey("toastCookieRequired");
         emit stateChanged();
         emit toast(m_lastError);
         return;
@@ -939,7 +944,7 @@ void Backend::resetNativeLogin()
 void Backend::startNativeLogin(const QString &platform)
 {
     if (!m_daemonReady) {
-        m_lastError = "Local engine is still starting";
+        m_lastError = trKey("toastStarting");
         emit stateChanged();
         return;
     }
@@ -972,7 +977,7 @@ void Backend::startNativeLogin(const QString &platform)
 void Backend::submitNativeLogin(const QVariantMap &inputs, const QString &cookiesRaw)
 {
     if (!m_daemonReady) {
-        m_lastError = "Local engine is still starting";
+        m_lastError = trKey("toastStarting");
         emit stateChanged();
         return;
     }
@@ -1028,7 +1033,10 @@ void Backend::onNativeLoginFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_lastError = err.isEmpty() ? "Native login failed" : err;
+        if (!err.isEmpty()) {
+            qWarning() << "[login/native] failed:" << err;
+        }
+        m_lastError = err.isEmpty() ? trKey("toastLoginFailed") : err;
         emit stateChanged();
         emit toast(m_lastError);
         return;
@@ -1193,9 +1201,12 @@ void Backend::onLoginFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_lastError = err.isEmpty() ? "Unknown login error" : err;
+        if (!err.isEmpty()) {
+            qWarning() << "[login] failed:" << err;
+        }
+        m_lastError = trKey("toastLoginFailed");
         emit stateChanged();
-        emit toast("Login failed: " + m_lastError);
+        emit toast(m_lastError);
         return;
     }
     if (!m_pendingXs.isEmpty() && !m_pendingCUser.isEmpty() && !m_pendingDatr.isEmpty()) {
@@ -1307,7 +1318,8 @@ void Backend::onThreadsFinished()
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
         if (!err.isEmpty()) {
-            emit toast("Threads error: " + err);
+            qWarning() << "[threads] failed:" << err;
+            emit toast(trKey("toastThreadsFailed"));
         }
         return;
     }
@@ -1338,7 +1350,8 @@ void Backend::onMoreThreadsFinished()
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
         if (!err.isEmpty()) {
-            emit toast("Load threads failed: " + err);
+            qWarning() << "[threads/more] failed:" << err;
+            emit toast(trKey("toastThreadsFailed"));
         }
         return;
     }
@@ -1479,18 +1492,18 @@ void Backend::restoreHistoryPin(const QString &pin)
         return;
     }
     if (!m_loggedIn) {
-        m_pinError = "Please log in first";
+        m_pinError = trKey("toastLoginFirst");
         emit stateChanged();
         emit toast(m_pinError);
         return;
     }
     if (m_historyEnrolled) {
-        emit toast("E2EE history is already unlocked");
+        emit toast(trKey("e2eeAlreadyUnlocked"));
         return;
     }
     QString trimmed = pin.trimmed();
     if (trimmed.length() != 6) {
-        m_pinError = "PIN must be 6 digits";
+        m_pinError = trKey("toastPinLength");
         emit stateChanged();
         emit toast(m_pinError);
         return;
@@ -1516,7 +1529,10 @@ void Backend::onPinFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_pinError = err.isEmpty() ? "PIN unlock failed" : err;
+        if (!err.isEmpty()) {
+            qWarning() << "[e2ee/pin] failed:" << err;
+        }
+        m_pinError = trKey("toastPinFailed");
         emit stateChanged();
         emit toast(m_pinError);
         return;
@@ -1524,7 +1540,7 @@ void Backend::onPinFinished()
     m_pinError.clear();
     applyStatusMap(v.toMap());
     emit pinSucceeded();
-    emit toast("E2EE history unlocked");
+    emit toast(trKey("toastE2eeUnlocked"));
 
     if (!m_activeThreadId.isEmpty() && m_activeThreadEncrypted) {
         openThread(m_activeThreadId, m_activeThreadName, true);
@@ -1619,7 +1635,8 @@ void Backend::onMessagesFinished()
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
         if (!err.isEmpty()) {
-            m_chatError = "Messages error: " + err;
+            qWarning() << "[messages] failed:" << err;
+            m_chatError = trKey("toastMessagesFailed");
             emit activeThreadChanged();
             emit toast(m_chatError);
         }
@@ -1655,7 +1672,8 @@ void Backend::onHistoryFinished()
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
         if (!err.isEmpty()) {
-            emit toast("History error: " + err);
+            qWarning() << "[history] failed:" << err;
+            emit toast(trKey("toastHistoryFailed"));
         }
         return;
     }
@@ -1676,7 +1694,7 @@ void Backend::onHistoryFinished()
         emit activeThreadChanged();
     }
     if (m_rawMessages.size() == beforeCount && !m_hasMoreHistory) {
-        emit toast("No older messages");
+        emit toast(trKey("toastNoOlderMessages"));
     }
 }
 
@@ -1710,7 +1728,10 @@ void Backend::onSendFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_chatError = "Send failed: " + (err.isEmpty() ? "unknown error" : err);
+        if (!err.isEmpty()) {
+            qWarning() << "[send] failed:" << err;
+        }
+        m_chatError = trKey("toastSendFailed");
         emit activeThreadChanged();
         emit toast(m_chatError);
         return;
@@ -1758,7 +1779,10 @@ void Backend::onSendMediaFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_chatError = "Send media failed: " + (err.isEmpty() ? "unknown error" : err);
+        if (!err.isEmpty()) {
+            qWarning() << "[send-media] failed:" << err;
+        }
+        m_chatError = trKey("toastSendMediaFailed");
         emit activeThreadChanged();
         emit toast(m_chatError);
         return;
@@ -1772,7 +1796,7 @@ void Backend::onSendMediaFinished()
             : (fname.isEmpty() ? QString("[Attachment]") : (QString("[") + fname + QString("]")));
         m_hub->noteOutgoing(m_activeThreadId, preview, sentMedia.value("timestamp_ms").toLongLong());
     }
-    emit toast("Sent");
+    emit toast(trKey("toastSent"));
 }
 
 void Backend::setReplyTarget(const QString &msgId, const QString &sender, const QString &text)
@@ -1826,7 +1850,8 @@ void Backend::onUnsendFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() && !err.isEmpty()) {
-        emit toast("Unsend failed: " + err);
+        qWarning() << "[unsend] failed:" << err;
+        emit toast(trKey("toastUnsendFailed"));
     }
 }
 
@@ -1893,7 +1918,8 @@ void Backend::onReactFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() && !err.isEmpty()) {
-        emit toast("Reaction failed: " + err);
+        qWarning() << "[react] failed:" << err;
+        emit toast(trKey("toastReactFailed"));
     }
 }
 
@@ -1938,13 +1964,16 @@ void Backend::onStartCallFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
+        if (!err.isEmpty()) {
+            qWarning() << "[call/start] failed:" << err;
+        }
         stopCallMedia();
         m_callState.clear();
         m_callCallerName.clear();
         m_callCallerAvatarUrl.clear();
         m_callType.clear();
         emit callChanged();
-        emit toast("Call failed: " + (err.isEmpty() ? "unknown error" : err));
+        emit toast(trKey("toastCallFailed"));
         return;
     }
 
@@ -1984,13 +2013,16 @@ void Backend::onAcceptCallFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
+        if (!err.isEmpty()) {
+            qWarning() << "[call/accept] failed:" << err;
+        }
         stopCallMedia();
         m_callState.clear();
         m_callCallerName.clear();
         m_callCallerAvatarUrl.clear();
         m_callType.clear();
         emit callChanged();
-        emit toast("Answer failed: " + (err.isEmpty() ? "unknown error" : err));
+        emit toast(trKey("toastAnswerFailed"));
         return;
     }
 
@@ -2884,7 +2916,7 @@ void Backend::openUrl(const QString &url)
     }
     QUrl target = QUrl::fromUserInput(trimmed);
     if (!target.isValid() || (target.scheme() != "http" && target.scheme() != "https")) {
-        emit toast("Invalid link URL");
+        emit toast(trKey("toastInvalidLink"));
         return;
     }
     bb::system::InvokeRequest req;
@@ -2901,12 +2933,12 @@ void Backend::openFile(const QString &path, const QString &fileName, const QStri
         localPath = localPath.mid(7);
     }
     if (localPath.isEmpty()) {
-        emit toast("File is not downloaded yet");
+        emit toast(trKey("toastFileNotDownloaded"));
         return;
     }
     QFileInfo srcInfo(localPath);
     if (!srcInfo.exists() || !srcInfo.isFile()) {
-        emit toast("Cached file not found");
+        emit toast(trKey("toastFileNotFound"));
         return;
     }
 
@@ -2949,7 +2981,7 @@ void Backend::copyText(const QString &text)
     bb::system::Clipboard clipboard;
     clipboard.clear();
     clipboard.insert("text/plain", text.toUtf8());
-    emit toast("Copied");
+    emit toast(trKey("toastCopied"));
 }
 
 static QString notifKeyForThread(const QString &threadId)
@@ -3337,7 +3369,7 @@ void Backend::startVoiceRecord()
         return;
     }
     if (!m_callState.isEmpty()) {
-        emit toast("Finish the active call first");
+        emit toast(trKey("toastFinishCallFirst"));
         return;
     }
     m_voiceFilePath = QDir::tempPath() + "/m10_voice_" + QString::number(QDateTime::currentMSecsSinceEpoch()) + ".ogg";
@@ -3375,7 +3407,7 @@ void Backend::stopAndSendVoice()
         if (!path.isEmpty()) {
             QFile::remove(path);
         }
-        emit toast("Voice note too short");
+        emit toast(trKey("toastVoiceTooShort"));
         return;
     }
     if (m_activeThreadId.isEmpty()) {
@@ -3528,10 +3560,10 @@ void Backend::sendCurrentLocation()
         connect(m_geoTimeout, SIGNAL(timeout()), this, SLOT(onGeoTimeout()));
     }
     if (!m_geoLocator->start()) {
-        emit toast("Location unavailable");
+        emit toast(trKey("toastLocationUnavailable"));
         return;
     }
-    emit toast("Getting location...");
+    emit toast(trKey("toastGettingLocation"));
     m_geoTimeout->start(12000);
 }
 
@@ -3559,7 +3591,7 @@ void Backend::onGeoTimeout()
     if (m_geoLocator) {
         m_geoLocator->stop();
     }
-    emit toast("Timed out waiting for GPS");
+    emit toast(trKey("toastGpsTimeout"));
 }
 
 QString Backend::formatTimestamp(qint64 ms, bool dateIfOlder) const

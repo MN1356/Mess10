@@ -1143,7 +1143,12 @@ Page {
             bottomPadding: ui.du(1.0)
 
             Label {
-                text: "E2EE: " + (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : backend.i18n.e2eeConnecting)
+                text: "E2EE: " + (
+                    backend.e2eeStatus === "reconnecting" ? backend.i18n.e2eeReconnecting
+                    : (backend.e2eeStatus === "registering" || backend.e2eeStatus === "re-registering") ? backend.i18n.e2eeRegistering
+                    : (backend.e2eeStatus === "disconnected" || backend.e2eeStatus.indexOf("error") === 0) ? backend.i18n.e2eeDisconnected
+                    : backend.i18n.e2eeConnecting
+                )
                 multiline: true
                 textStyle {
                     fontSize: FontSize.XSmall

@@ -414,15 +414,6 @@ Sheet {
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
                         }
-                        Label {
-                            bottomMargin: 6
-                            multiline: true
-                            text: backend.i18n.cookiesTip
-                            textStyle {
-                                fontSize: FontSize.XSmall
-                                color: Color.create(backend.secondaryText)
-                            }
-                        }
                         WebView {
                             id: recaptchaWebView
                             horizontalAlignment: HorizontalAlignment.Fill

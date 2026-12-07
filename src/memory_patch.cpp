@@ -44,7 +44,7 @@ MemoryPatch::MemoryPatch(QObject *parent)
     } else if (QFile::exists("/base/bin/u_root")) {
         m_helper = "/base/bin/u_root";
     } else {
-        m_headline = tr("Requires AutoRoot v4 with root enabled (/var/rootdata/use.root).");
+        m_headline = tr("Root access via AutoRoot v4 is required.");
     }
 
     m_process.setProcessChannelMode(QProcess::MergedChannels);
@@ -72,7 +72,7 @@ void MemoryPatch::install()
     }
     const QString zip = QDir::currentPath() + "/app/native/headless-mem.zip";
     if (!QFile::exists(zip)) {
-        fail(tr("Missing headless-mem.zip inside app package."));
+        fail(tr("Patch package missing from app."));
         return;
     }
     m_closingAll = false;
@@ -97,7 +97,7 @@ void MemoryPatch::runRoot(const QString &commands, const QString &zip)
 {
     const QString patcher = QDir::currentPath() + "/app/native/m10-install-patcher";
     if (!QFile::exists(patcher)) {
-        fail(tr("Missing helper m10-install-patcher inside app package."));
+        fail(tr("Patch installer missing from app."));
         return;
     }
 
@@ -176,9 +176,9 @@ void MemoryPatch::processFinished(int exitCode, QProcess::ExitStatus status)
         m_installed = true;
     } else {
         if (text.trimmed().isEmpty()) {
-            m_headline = tr("Root helper returned no output. Check /var/rootdata/use.root.");
+            m_headline = tr("Root permission check failed.");
         } else {
-            m_headline = tr("Did not complete. Details saved to Documents/messenger10-memory-patch.txt.");
+            m_headline = tr("Installation did not complete. Details saved to Documents.");
         }
         m_installed = detectInstalled();
     }
@@ -195,5 +195,5 @@ void MemoryPatch::processError(QProcess::ProcessError error)
     }
     m_closingAll = false;
     m_busy = false;
-    fail(tr("Could not start root helper %1.").arg(m_helper));
+    fail(tr("Could not run root installer."));
 }
