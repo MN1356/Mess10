@@ -55,6 +55,7 @@ Page {
     function openThreadInfo() {
         var sheet = threadInfoSheetDef.createObject();
         sheet.unlockPinRequested.connect(chatPage.openPin);
+        sheet.openImageRequested.connect(chatPage.openImage);
         sheet.open();
     }
 

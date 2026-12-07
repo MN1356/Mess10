@@ -50,6 +50,8 @@ class Backend : public QObject
     Q_PROPERTY(QString activeThreadStatusText READ activeThreadStatusText NOTIFY activeThreadChanged)
     Q_PROPERTY(bool activeThreadEncrypted READ activeThreadEncrypted NOTIFY activeThreadChanged)
     Q_PROPERTY(bool activeThreadCanCall READ activeThreadCanCall NOTIFY activeThreadChanged)
+    Q_PROPERTY(bool activeThreadMuted READ activeThreadMuted NOTIFY activeThreadChanged)
+    Q_PROPERTY(QString activeThreadMediaSummary READ activeThreadMediaSummary NOTIFY activeThreadChanged)
     Q_PROPERTY(bool hasMoreHistory READ hasMoreHistory NOTIFY activeThreadChanged)
     Q_PROPERTY(QString chatError READ chatError NOTIFY activeThreadChanged)
     Q_PROPERTY(QString debugLogs READ debugLogs NOTIFY logsChanged)
@@ -127,6 +129,8 @@ public:
     QString activeThreadStatusText() const;
     bool activeThreadEncrypted() const;
     bool activeThreadCanCall() const;
+    bool activeThreadMuted() const;
+    QString activeThreadMediaSummary() const;
     bool hasMoreHistory() const;
     QString chatError() const;
     QString debugLogs() const;
@@ -222,6 +226,10 @@ public:
     Q_INVOKABLE void cancelVoiceRecord();
     Q_INVOKABLE void captureCameraPhoto();
     Q_INVOKABLE void sendCurrentLocation();
+    Q_INVOKABLE void toggleActiveThreadMuted();
+    Q_INVOKABLE void openActiveThreadProfile();
+    Q_INVOKABLE QVariantList activeThreadSharedItems(const QString &category) const;
+    Q_INVOKABLE QVariantList searchActiveMessages(const QString &query) const;
 
 public Q_SLOTS:
     void shutdown();
@@ -409,6 +417,7 @@ private:
     bb::cascades::ArrayDataModel *m_messagesModel;
     QList<QVariantMap> m_rawMessages;
     QSet<QString> m_messageIds;
+    QSet<QString> m_mutedThreads;
 };
 
 #endif

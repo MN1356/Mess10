@@ -122,6 +122,7 @@ Backend::Backend(QObject *parent)
 
     m_lightMode = settings.value("ui/lightMode", false).toBool();
     m_compactMode = settings.value("ui/compactMode", false).toBool();
+    m_mutedThreads = QSet<QString>::fromList(settings.value("ui/mutedThreads").toStringList());
     if (m_lightMode) {
         applyTheme();
     }
@@ -295,6 +296,150 @@ QString Backend::activeThreadStatusText() const
 }
 bool Backend::activeThreadEncrypted() const { return m_activeThreadEncrypted; }
 bool Backend::activeThreadCanCall() const { return m_activeThreadCanCall; }
+bool Backend::activeThreadMuted() const
+{
+    return !m_activeThreadId.isEmpty() && m_mutedThreads.contains(m_activeThreadId);
+}
+
+QString Backend::activeThreadMediaSummary() const
+{
+    int photos = 0;
+    int files = 0;
+    int links = 0;
+    for (int i = 0; i < m_rawMessages.size(); ++i) {
+        const QVariantMap &msg = m_rawMessages.at(i);
+        if (!msg.value("image_url").toString().isEmpty()) {
+            ++photos;
+        }
+        const QString kind = msg.value("kind").toString();
+        if (!msg.value("file_name").toString().isEmpty()
+            || !msg.value("file_path").toString().isEmpty()
+            || kind == "file") {
+            ++files;
+        }
+        if (!msg.value("link_url").toString().isEmpty()) {
+            ++links;
+        }
+    }
+    QStringList parts;
+    if (photos > 0) {
+        parts << QString("%1 photo%2").arg(photos).arg(photos == 1 ? "" : "s");
+    }
+    if (files > 0) {
+        parts << QString("%1 file%2").arg(files).arg(files == 1 ? "" : "s");
+    }
+    if (links > 0) {
+        parts << QString("%1 link%2").arg(links).arg(links == 1 ? "" : "s");
+    }
+    return parts.isEmpty() ? QString("No shared media yet") : parts.join(" · ");
+}
+
+void Backend::toggleActiveThreadMuted()
+{
+    if (m_activeThreadId.isEmpty()) {
+        return;
+    }
+    bool muted = false;
+    if (m_mutedThreads.contains(m_activeThreadId)) {
+        m_mutedThreads.remove(m_activeThreadId);
+        muted = false;
+    } else {
+        m_mutedThreads.insert(m_activeThreadId);
+        muted = true;
+    }
+    QSettings settings("Nhatu3rn", "Messenger10");
+    settings.setValue("ui/mutedThreads", QStringList(m_mutedThreads.toList()));
+    settings.sync();
+    emit activeThreadChanged();
+    emit toast(muted ? "Notifications muted" : "Notifications unmuted");
+}
+
+void Backend::openActiveThreadProfile()
+{
+    if (m_activeThreadId.isEmpty() || !m_activeThreadCanCall) {
+        return;
+    }
+    openUrl("https://www.facebook.com/" + m_activeThreadId);
+}
+
+QVariantList Backend::activeThreadSharedItems(const QString &category) const
+{
+    QVariantList out;
+    const QString cat = category.trimmed().toLower();
+    for (int i = 0; i < m_rawMessages.size() && out.size() < 40; ++i) {
+        const QVariantMap &msg = m_rawMessages.at(i);
+        bool match = false;
+        if (cat == "photos") {
+            match = !msg.value("image_url").toString().isEmpty();
+        } else if (cat == "files") {
+            match = !msg.value("file_name").toString().isEmpty()
+                || !msg.value("file_path").toString().isEmpty()
+                || msg.value("kind").toString() == "file";
+        } else if (cat == "links") {
+            match = !msg.value("link_url").toString().isEmpty();
+        }
+        if (match) {
+            QVariantMap item;
+            item.insert("image_url", msg.value("image_url"));
+            item.insert("file_path", msg.value("file_path"));
+            item.insert("file_name", msg.value("file_name"));
+            item.insert("file_mime", msg.value("file_mime"));
+            item.insert("file_size_label", msg.value("file_size_label"));
+            item.insert("link_url", msg.value("link_url"));
+            item.insert("link_title", msg.value("link_title"));
+            item.insert("sender_name", msg.value("is_self").toBool() ? QString("You") : msg.value("sender_name").toString());
+            item.insert("timeLabel", msg.value("timeLabel"));
+            out.append(item);
+        }
+    }
+    return out;
+}
+
+QVariantList Backend::searchActiveMessages(const QString &query) const
+{
+    QVariantList out;
+    const QString q = query.trimmed();
+    if (q.isEmpty()) {
+        return out;
+    }
+    for (int i = 0; i < m_rawMessages.size() && out.size() < 40; ++i) {
+        const QVariantMap &msg = m_rawMessages.at(i);
+        const QString text = msg.value("text").toString();
+        const QString fileName = msg.value("file_name").toString();
+        const QString linkTitle = msg.value("link_title").toString();
+        const QString linkUrl = msg.value("link_url").toString();
+        const QString sender = msg.value("is_self").toBool() ? QString("You") : msg.value("sender_name").toString();
+        if (text.contains(q, Qt::CaseInsensitive)
+            || fileName.contains(q, Qt::CaseInsensitive)
+            || linkTitle.contains(q, Qt::CaseInsensitive)
+            || linkUrl.contains(q, Qt::CaseInsensitive)
+            || sender.contains(q, Qt::CaseInsensitive)) {
+            QString snippet = text.trimmed();
+            if (snippet.isEmpty()) {
+                if (!fileName.isEmpty()) {
+                    snippet = "[File] " + fileName;
+                } else if (!linkUrl.isEmpty()) {
+                    snippet = linkUrl;
+                } else if (!msg.value("image_url").toString().isEmpty()) {
+                    snippet = "[Photo]";
+                }
+            }
+            QVariantMap item;
+            item.insert("text", snippet);
+            item.insert("sender_name", sender);
+            item.insert("timeLabel", msg.value("timeLabel"));
+            item.insert("kind", msg.value("kind"));
+            item.insert("image_url", msg.value("image_url"));
+            item.insert("file_path", msg.value("file_path"));
+            item.insert("file_name", fileName);
+            item.insert("file_mime", msg.value("file_mime"));
+            item.insert("link_url", linkUrl);
+            out.append(item);
+        }
+    }
+    return out;
+}
+
 bool Backend::hasMoreHistory() const { return m_hasMoreHistory; }
 QString Backend::chatError() const { return m_chatError; }
 QString Backend::debugLogs() const { return m_debugLogs; }
@@ -1311,6 +1456,7 @@ void Backend::onMessagesFinished()
     }
     if (anyChanged) {
         rebuildMessagesModel();
+        emit activeThreadChanged();
     }
 }
 
@@ -1345,6 +1491,7 @@ void Backend::onHistoryFinished()
     }
     if (anyChanged) {
         rebuildMessagesModel();
+        emit activeThreadChanged();
     }
     if (m_rawMessages.size() == beforeCount && !m_hasMoreHistory) {
         emit toast("No older messages");
@@ -2451,7 +2598,7 @@ QVariantMap Backend::findThreadById(const QString &threadId) const
 
 void Backend::postMessageNotification(const QString &threadId, const QVariantMap &msg)
 {
-    if (threadId.isEmpty()) {
+    if (threadId.isEmpty() || m_mutedThreads.contains(threadId)) {
         return;
     }
     QVariantMap thread = findThreadById(threadId);

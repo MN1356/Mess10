@@ -6,6 +6,7 @@ Sheet {
 
     function setImage(url) {
         imageUrl = url ? url : "";
+        zoomScroll.resetViewableArea(ScrollAnimation.None);
     }
 
     onClosed: {
@@ -36,13 +37,42 @@ Sheet {
             background: Color.Black
             layout: DockLayout {
             }
+            attachedObjects: [
+                LayoutUpdateHandler {
+                    onLayoutFrameChanged: {
+                        viewerImage.preferredWidth = layoutFrame.width;
+                        viewerImage.preferredHeight = layoutFrame.height;
+                    }
+                }
+            ]
 
-            ImageView {
-                imageSource: imageViewerSheet.imageUrl
-                loadEffect: ImageViewLoadEffect.None
-                scalingMethod: ScalingMethod.AspectFit
+            ScrollView {
+                id: zoomScroll
                 horizontalAlignment: HorizontalAlignment.Fill
                 verticalAlignment: VerticalAlignment.Fill
+                scrollRole: ScrollRole.Main
+                scrollViewProperties {
+                    scrollMode: ScrollMode.Both
+                    pinchToZoomEnabled: true
+                    minContentScale: 1.0
+                    maxContentScale: 5.0
+                }
+                gestureHandlers: [
+                    DoubleTapHandler {
+                        onDoubleTapped: {
+                            zoomScroll.resetViewableArea(ScrollAnimation.Default);
+                        }
+                    }
+                ]
+
+                ImageView {
+                    id: viewerImage
+                    imageSource: imageViewerSheet.imageUrl
+                    loadEffect: ImageViewLoadEffect.None
+                    scalingMethod: ScalingMethod.AspectFit
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+                }
             }
         }
     }
