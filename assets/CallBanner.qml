@@ -36,9 +36,9 @@ Container {
         }
         text: backend.callCallerName + " · " + (
             backend.callDurationText.length > 0 ? backend.callDurationText : (
-            backend.callState == "ringing" ? "Incoming" :
-            backend.callState == "calling" ? "Calling..." :
-            backend.callState == "ringing_out" ? "Ringing..." : "Connecting...")
+            backend.callState == "ringing" ? backend.i18n.incomingShort :
+            backend.callState == "calling" ? backend.i18n.calling :
+            backend.callState == "ringing_out" ? backend.i18n.ringing : backend.i18n.connectingCallEllipsis)
         )
         textStyle {
             fontSize: FontSize.Small
@@ -50,7 +50,7 @@ Container {
     Label {
         verticalAlignment: VerticalAlignment.Center
         leftMargin: ui.du(1.0)
-        text: "Tap to return"
+        text: backend.i18n.tapToReturnCall
         textStyle {
             fontSize: FontSize.XXSmall
             color: Color.create("#E5F2FF")

@@ -13,38 +13,45 @@ Sheet {
 
     Page {
         titleBar: TitleBar {
-            title: "Daemon Logs"
+            title: backend.i18n.logsTitle
             dismissAction: ActionItem {
-                title: "Close"
+                title: backend.i18n.close
                 onTriggered: {
                     logSheet.close();
                 }
             }
             acceptAction: ActionItem {
-                title: "Refresh"
+                title: backend.i18n.refresh
                 onTriggered: {
                     backend.fetchLogs();
                 }
             }
         }
 
-        ScrollView {
+        Container {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
+            background: Color.create(backend.pageBg)
 
-            Container {
+            ScrollView {
                 horizontalAlignment: HorizontalAlignment.Fill
-                leftPadding: ui.du(1.8)
-                rightPadding: ui.du(1.8)
-                topPadding: ui.du(1.6)
-                bottomPadding: ui.du(2)
+                verticalAlignment: VerticalAlignment.Fill
 
-                Label {
-                    text: backend.debugLogs
-                    multiline: true
-                    textStyle {
-                        fontSize: FontSize.XXSmall
-                        color: Color.create(backend.primaryText)
+                Container {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    background: Color.create(backend.pageBg)
+                    leftPadding: ui.du(1.8)
+                    rightPadding: ui.du(1.8)
+                    topPadding: ui.du(1.6)
+                    bottomPadding: ui.du(2)
+
+                    Label {
+                        text: backend.debugLogs
+                        multiline: true
+                        textStyle {
+                            fontSize: FontSize.XXSmall
+                            color: Color.create(backend.primaryText)
+                        }
                     }
                 }
             }

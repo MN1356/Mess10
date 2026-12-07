@@ -557,9 +557,9 @@ Page {
                         }
                         contextActions: [
                             ActionSet {
-                                title: "Message"
+                                title: backend.i18n.messageMenuTitle
                                 ActionItem {
-                                    title: "React"
+                                    title: backend.i18n.react
                                     imageSource: "asset:///icons/ic_react.png"
                                     enabled: backend.connected && ListItemData.id && ListItemData.id.length > 0 && ListItemData.kind != "unsent"
                                     onTriggered: {
@@ -567,7 +567,7 @@ Page {
                                     }
                                 }
                                 ActionItem {
-                                    title: "Reply"
+                                    title: backend.i18n.reply
                                     imageSource: "asset:///icons/ic_reply.png"
                                     enabled: ListItemData.id && ListItemData.id.length > 0 && ListItemData.kind != "unsent"
                                     onTriggered: {
@@ -575,7 +575,7 @@ Page {
                                     }
                                 }
                                 ActionItem {
-                                    title: "Copy text"
+                                    title: backend.i18n.copyText
                                     imageSource: "asset:///icons/ic_copy.png"
                                     enabled: ListItemData.text && ListItemData.text.length > 0
                                     onTriggered: {
@@ -583,7 +583,7 @@ Page {
                                     }
                                 }
                                 ActionItem {
-                                    title: "Open photo"
+                                    title: backend.i18n.openPhoto
                                     imageSource: "asset:///icons/ic_image.png"
                                     enabled: ListItemData.image_url && ListItemData.image_url.length > 0
                                     onTriggered: {
@@ -591,7 +591,7 @@ Page {
                                     }
                                 }
                                 ActionItem {
-                                    title: "Open link"
+                                    title: backend.i18n.openLink
                                     imageSource: "asset:///icons/ic_link.png"
                                     enabled: ListItemData.link_url && ListItemData.link_url.length > 0
                                     onTriggered: {
@@ -599,7 +599,7 @@ Page {
                                     }
                                 }
                                 ActionItem {
-                                    title: "Unsend"
+                                    title: backend.i18n.unsend
                                     imageSource: "asset:///icons/ic_unsend.png"
                                     enabled: backend.connected && ListItemData.is_self && ListItemData.kind != "unsent" && ListItemData.id && ListItemData.id.length > 0
                                     onTriggered: {
@@ -694,7 +694,7 @@ Page {
                                             orientation: LayoutOrientation.TopToBottom
                                         }
                                         Label {
-                                            text: "Replying to " + (ListItemData.reply_to_sender && ListItemData.reply_to_sender.length > 0 ? ListItemData.reply_to_sender : "message")
+                                            text: backend.i18n.replyingToPrefix + (ListItemData.reply_to_sender && ListItemData.reply_to_sender.length > 0 ? ListItemData.reply_to_sender : backend.i18n.messageWord)
                                             textStyle {
                                                 fontSize: FontSize.XXSmall
                                                 fontWeight: FontWeight.Bold
@@ -758,7 +758,7 @@ Page {
                                         }
 
                                         Label {
-                                            text: ListItemData.text && ListItemData.text.length > 0 ? ListItemData.text : (ListItemData.call_type == "video" ? "Video call" : "Voice call")
+                                            text: ListItemData.text && ListItemData.text.length > 0 ? ListItemData.text : (ListItemData.call_type == "video" ? backend.i18n.videoCall : backend.i18n.voiceCall)
                                             multiline: true
                                             textStyle {
                                                 fontSize: FontSize.Small
@@ -773,7 +773,7 @@ Page {
                                             horizontalAlignment: HorizontalAlignment.Fill
                                             Button {
                                                 horizontalAlignment: HorizontalAlignment.Fill
-                                                text: "Call back"
+                                                text: backend.i18n.callBack
                                                 enabled: backend.connected && !backend.callActive && backend.activeThreadCanCall
                                                 focusPolicy: FocusPolicy.None
                                                 onClicked: {
@@ -811,7 +811,7 @@ Page {
                                         }
 
                                         Label {
-                                            text: ListItemData.file_name && ListItemData.file_name.length > 0 ? ListItemData.file_name : "Attachment"
+                                            text: ListItemData.file_name && ListItemData.file_name.length > 0 ? ListItemData.file_name : backend.i18n.attachmentLabel
                                             multiline: true
                                             textStyle {
                                                 fontSize: FontSize.Small
@@ -836,7 +836,7 @@ Page {
                                             horizontalAlignment: HorizontalAlignment.Fill
                                             Button {
                                                 horizontalAlignment: HorizontalAlignment.Fill
-                                                text: ListItemData.file_path && ListItemData.file_path.length > 0 ? "Open" : "Downloading..."
+                                                text: ListItemData.file_path && ListItemData.file_path.length > 0 ? backend.i18n.open : backend.i18n.downloading
                                                 enabled: ListItemData.file_path && ListItemData.file_path.length > 0
                                                 focusPolicy: FocusPolicy.None
                                                 onClicked: {
@@ -1013,7 +1013,7 @@ Page {
             bottomPadding: ui.du(1.0)
 
             Label {
-                text: "E2EE: " + (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : "connecting...")
+                text: "E2EE: " + (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : backend.i18n.e2eeConnecting)
                 multiline: true
                 textStyle {
                     fontSize: FontSize.XSmall
@@ -1033,7 +1033,7 @@ Page {
 
             Button {
                 horizontalAlignment: HorizontalAlignment.Fill
-                text: "Enter 6-digit PIN for E2EE history"
+                text: backend.i18n.enterPinBanner
                 onClicked: {
                     chatPage.openPin();
                 }
@@ -1079,7 +1079,7 @@ Page {
                     orientation: LayoutOrientation.TopToBottom
                 }
                 Label {
-                    text: "Replying to " + (backend.replyToSender.length > 0 ? backend.replyToSender : "message")
+                    text: backend.i18n.replyingToPrefix + (backend.replyToSender.length > 0 ? backend.replyToSender : backend.i18n.messageWord)
                     textStyle {
                         fontSize: FontSize.XXSmall
                         fontWeight: FontWeight.Bold
@@ -1100,7 +1100,7 @@ Page {
                 verticalAlignment: VerticalAlignment.Center
                 leftPadding: ui.du(1.0)
                 Button {
-                    text: "Cancel"
+                    text: backend.i18n.cancel
                     focusPolicy: FocusPolicy.None
                     onClicked: {
                         backend.clearReplyTarget();
@@ -1138,7 +1138,7 @@ Page {
 
             Label {
                 leftMargin: ui.du(1.0)
-                text: "Recording " + backend.voiceDurationText
+                text: backend.i18n.recordingPrefix + backend.voiceDurationText
                 verticalAlignment: VerticalAlignment.Center
                 layoutProperties: StackLayoutProperties {
                     spaceQuota: 1
@@ -1154,7 +1154,7 @@ Page {
                 rightMargin: ui.du(0.8)
                 verticalAlignment: VerticalAlignment.Center
                 Button {
-                    text: "Cancel"
+                    text: backend.i18n.cancel
                     focusPolicy: FocusPolicy.None
                     onClicked: {
                         backend.cancelVoiceRecord();
@@ -1165,7 +1165,7 @@ Page {
             Container {
                 verticalAlignment: VerticalAlignment.Center
                 Button {
-                    text: "Send"
+                    text: backend.i18n.send
                     appearance: ControlAppearance.Primary
                     focusPolicy: FocusPolicy.None
                     onClicked: {
@@ -1251,7 +1251,7 @@ Page {
 
                     TextField {
                         id: composer
-                        hintText: "Message..."
+                        hintText: backend.i18n.messageHint
                         inputMode: TextFieldInputMode.Chat
                         minHeight: ui.du(6.2)
                         backgroundVisible: false
@@ -1369,7 +1369,7 @@ Page {
                 Label {
                     horizontalAlignment: HorizontalAlignment.Center
                     topMargin: ui.du(0.5)
-                    text: "Camera"
+                    text: backend.i18n.attachCamera
                     textStyle {
                         fontSize: FontSize.XXSmall
                         color: Color.create(backend.secondaryText)
@@ -1414,7 +1414,7 @@ Page {
                 Label {
                     horizontalAlignment: HorizontalAlignment.Center
                     topMargin: ui.du(0.5)
-                    text: "Image"
+                    text: backend.i18n.attachImage
                     textStyle {
                         fontSize: FontSize.XXSmall
                         color: Color.create(backend.secondaryText)
@@ -1459,7 +1459,7 @@ Page {
                 Label {
                     horizontalAlignment: HorizontalAlignment.Center
                     topMargin: ui.du(0.5)
-                    text: "Voice"
+                    text: backend.i18n.attachVoice
                     textStyle {
                         fontSize: FontSize.XXSmall
                         color: Color.create(backend.secondaryText)
@@ -1504,7 +1504,7 @@ Page {
                 Label {
                     horizontalAlignment: HorizontalAlignment.Center
                     topMargin: ui.du(0.5)
-                    text: "Files"
+                    text: backend.i18n.attachFile
                     textStyle {
                         fontSize: FontSize.XXSmall
                         color: Color.create(backend.secondaryText)
@@ -1549,7 +1549,7 @@ Page {
                 Label {
                     horizontalAlignment: HorizontalAlignment.Center
                     topMargin: ui.du(0.5)
-                    text: "Location"
+                    text: backend.i18n.attachLocation
                     textStyle {
                         fontSize: FontSize.XXSmall
                         color: Color.create(backend.secondaryText)
@@ -1666,7 +1666,7 @@ Page {
                             orientation: LayoutOrientation.LeftToRight
                         }
                         Label {
-                            text: "Choose reaction"
+                            text: backend.i18n.chooseReaction
                             verticalAlignment: VerticalAlignment.Center
                             layoutProperties: StackLayoutProperties {
                                 spaceQuota: 1
@@ -1760,7 +1760,7 @@ Page {
             id: imagePicker
             type: FileType.Picture | FileType.Video
             defaultType: FileType.Picture
-            title: "Send Photo or Video"
+            title: backend.i18n.pickMediaTitle
             onFileSelected: {
                 if (selectedFiles.length > 0) {
                     backend.sendMedia(selectedFiles[0]);
@@ -1771,7 +1771,7 @@ Page {
             id: mediaPicker
             type: FileType.Document | FileType.Music | FileType.Other | FileType.Video | FileType.Picture
             defaultType: FileType.Document
-            title: "Send File"
+            title: backend.i18n.pickFileTitle
             onFileSelected: {
                 if (selectedFiles.length > 0) {
                     backend.sendMedia(selectedFiles[0]);

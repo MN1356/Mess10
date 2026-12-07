@@ -14,204 +14,206 @@ Sheet {
 
     Page {
         titleBar: TitleBar {
-            title: "Settings"
+            title: backend.i18n.settingsTitle
             dismissAction: ActionItem {
-                title: "Close"
+                title: backend.i18n.close
                 onTriggered: {
                     settingsSheet.close();
                 }
             }
         }
 
-        ScrollView {
-            scrollRole: ScrollRole.Main
-            scrollViewProperties.scrollMode: ScrollMode.Vertical
+        Container {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
+            background: Color.create(backend.pageBg)
 
-            Container {
+            ScrollView {
+                scrollRole: ScrollRole.Main
+                scrollViewProperties.scrollMode: ScrollMode.Vertical
                 horizontalAlignment: HorizontalAlignment.Fill
-                background: Color.create(backend.pageBg)
-
-                Header {
-                    title: "Appearance"
-                }
+                verticalAlignment: VerticalAlignment.Fill
 
                 Container {
                     horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
+                    background: Color.create(backend.pageBg)
+                    bottomPadding: ui.du(3.0)
 
-                    ImageView {
-                        imageSource: "asset:///icons/ic_theme.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
+                    Header {
+                        title: backend.i18n.secGeneral
                     }
 
                     Container {
-                        leftPadding: ui.du(1.6)
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
-                        verticalAlignment: VerticalAlignment.Center
-                        rightPadding: ui.du(1.5)
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
-                        Label {
-                            text: "Light Mode"
-                            topMargin: 0
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.TitleText
-                                color: Color.create(backend.primaryText)
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.4)
+                        bottomPadding: ui.du(1.2)
+
+                        DropDown {
+                            id: langDropDown
+                            title: backend.i18n.language
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            Option {
+                                text: "English"
+                                value: "en"
+                                selected: backend.language == "en"
+                            }
+                            Option {
+                                text: "Ti\u1EBFng Vi\u1EC7t"
+                                value: "vi"
+                                selected: backend.language == "vi"
+                            }
+                            onSelectedValueChanged: {
+                                if (selectedValue && selectedValue != backend.language) {
+                                    backend.setLanguage(selectedValue);
+                                }
                             }
                         }
-                        Label {
-                            text: "Switch between bright theme and dark OLED theme."
-                            multiline: true
-                            topMargin: ui.du(0.3)
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.SmallText
-                                color: Color.create(backend.secondaryText)
-                            }
-                        }
-                    }
-
-                    ToggleButton {
-                        verticalAlignment: VerticalAlignment.Center
-                        checked: backend.lightMode
-                        onCheckedChanged: {
-                            if (checked != backend.lightMode) {
-                                backend.setLightMode(checked);
-                            }
-                        }
-                    }
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftMargin: ui.du(2.0)
-                    rightMargin: ui.du(2.0)
-                    preferredHeight: ui.px(1)
-                    background: Color.create(backend.dividerColor)
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-
-                    ImageView {
-                        imageSource: "asset:///icons/ic_compact.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
                     }
 
                     Container {
-                        leftPadding: ui.du(1.6)
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        preferredHeight: ui.px(1)
+                        background: Color.create(backend.dividerColor)
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.LeftToRight
                         }
-                        verticalAlignment: VerticalAlignment.Center
-                        rightPadding: ui.du(1.5)
+
+                        Container {
+                            layoutProperties: StackLayoutProperties {
+                                spaceQuota: 1
+                            }
+                            verticalAlignment: VerticalAlignment.Center
+                            rightPadding: ui.du(1.5)
+                            layout: StackLayout {
+                                orientation: LayoutOrientation.TopToBottom
+                            }
+                            Label {
+                                text: backend.i18n.lightMode
+                                topMargin: 0
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.TitleText
+                                    color: Color.create(backend.primaryText)
+                                }
+                            }
+                            Label {
+                                text: backend.i18n.lightModeDesc
+                                multiline: true
+                                topMargin: ui.du(0.3)
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.SmallText
+                                    color: Color.create(backend.secondaryText)
+                                }
+                            }
+                        }
+
+                        ToggleButton {
+                            verticalAlignment: VerticalAlignment.Center
+                            checked: backend.lightMode
+                            onCheckedChanged: {
+                                if (checked != backend.lightMode) {
+                                    backend.setLightMode(checked);
+                                }
+                            }
+                        }
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        preferredHeight: ui.px(1)
+                        background: Color.create(backend.dividerColor)
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.LeftToRight
+                        }
+
+                        Container {
+                            layoutProperties: StackLayoutProperties {
+                                spaceQuota: 1
+                            }
+                            verticalAlignment: VerticalAlignment.Center
+                            rightPadding: ui.du(1.5)
+                            layout: StackLayout {
+                                orientation: LayoutOrientation.TopToBottom
+                            }
+                            Label {
+                                text: backend.i18n.compactMode
+                                topMargin: 0
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.TitleText
+                                    color: Color.create(backend.primaryText)
+                                }
+                            }
+                            Label {
+                                text: backend.i18n.compactModeDesc
+                                multiline: true
+                                topMargin: ui.du(0.3)
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.SmallText
+                                    color: Color.create(backend.secondaryText)
+                                }
+                            }
+                        }
+
+                        ToggleButton {
+                            verticalAlignment: VerticalAlignment.Center
+                            checked: backend.compactMode
+                            onCheckedChanged: {
+                                if (checked != backend.compactMode) {
+                                    backend.setCompactMode(checked);
+                                }
+                            }
+                        }
+                    }
+
+                    Header {
+                        title: backend.i18n.secAccountSecurity
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
                         }
-                        Label {
-                            text: "Compact Mode"
-                            topMargin: 0
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.TitleText
-                                color: Color.create(backend.primaryText)
-                            }
-                        }
-                        Label {
-                            text: "Fit more conversations per page on 1:1 screens."
-                            multiline: true
-                            topMargin: ui.du(0.3)
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.SmallText
-                                color: Color.create(backend.secondaryText)
-                            }
-                        }
-                    }
-
-                    ToggleButton {
-                        verticalAlignment: VerticalAlignment.Center
-                        checked: backend.compactMode
-                        onCheckedChanged: {
-                            if (checked != backend.compactMode) {
-                                backend.setCompactMode(checked);
-                            }
-                        }
-                    }
-                }
-
-                Header {
-                    title: "Security & Sync"
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    opacity: (backend.loggedIn && backend.e2eeConnected && !backend.historyEnrolled) ? 1.0 : 0.55
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-                    gestureHandlers: [
-                        TapHandler {
-                            onTapped: {
-                                if (backend.loggedIn && backend.e2eeConnected && !backend.historyEnrolled) {
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
                                     settingsSheet.close();
-                                    settingsSheet.openPinRequested();
+                                    settingsSheet.openLoginRequested();
                                 }
                             }
-                        }
-                    ]
+                        ]
 
-                    ImageView {
-                        imageSource: "asset:///icons/ic_key.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
-                    }
-
-                    Container {
-                        leftPadding: ui.du(1.6)
-                        verticalAlignment: VerticalAlignment.Center
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
                         Label {
-                            text: "Unlock E2EE History"
+                            text: backend.i18n.account
                             topMargin: 0
                             bottomMargin: 0
                             textStyle {
@@ -220,7 +222,7 @@ Sheet {
                             }
                         }
                         Label {
-                            text: backend.historyEnrolled ? "Encrypted history unlocked" : "Enter 6-digit PIN to restore encrypted messages"
+                            text: backend.loggedIn && backend.userName.length > 0 ? backend.userName : backend.i18n.signInOrCookies
                             multiline: true
                             topMargin: ui.du(0.3)
                             bottomMargin: 0
@@ -230,56 +232,38 @@ Sheet {
                             }
                         }
                     }
-                }
 
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftMargin: ui.du(2.0)
-                    rightMargin: ui.du(2.0)
-                    preferredHeight: ui.px(1)
-                    background: Color.create(backend.dividerColor)
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    opacity: backend.loggedIn ? 1.0 : 0.45
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-                    gestureHandlers: [
-                        TapHandler {
-                            onTapped: {
-                                if (backend.loggedIn) {
-                                    backend.reconnectE2EE();
-                                }
-                            }
-                        }
-                    ]
-
-                    ImageView {
-                        imageSource: "asset:///icons/ic_refresh.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        preferredHeight: ui.px(1)
+                        background: Color.create(backend.dividerColor)
                     }
 
                     Container {
-                        leftPadding: ui.du(1.6)
-                        verticalAlignment: VerticalAlignment.Center
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
+                        opacity: (backend.loggedIn && backend.e2eeConnected && !backend.historyEnrolled) ? 1.0 : 0.55
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
                         }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (backend.loggedIn && backend.e2eeConnected && !backend.historyEnrolled) {
+                                        settingsSheet.close();
+                                        settingsSheet.openPinRequested();
+                                    }
+                                }
+                            }
+                        ]
+
                         Label {
-                            text: "Retry E2EE Connection"
+                            text: backend.i18n.unlockE2ee
                             topMargin: 0
                             bottomMargin: 0
                             textStyle {
@@ -288,7 +272,7 @@ Sheet {
                             }
                         }
                         Label {
-                            text: backend.e2eeStatus.length > 0 ? backend.e2eeStatus : (backend.e2eeConnected ? "Connected" : "Tap to reconnect E2EE sync")
+                            text: backend.historyEnrolled ? backend.i18n.e2eeUnlocked : backend.i18n.e2eePinDesc
                             multiline: true
                             topMargin: ui.du(0.3)
                             bottomMargin: 0
@@ -298,52 +282,132 @@ Sheet {
                             }
                         }
                     }
-                }
 
-                Header {
-                    title: "System & Account"
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    opacity: memoryPatch.busy ? 0.6 : 1.0
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-                    gestureHandlers: [
-                        TapHandler {
-                            onTapped: {
-                                if (!memoryPatch.busy) {
-                                    memoryPatch.install();
-                                }
-                            }
-                        }
-                    ]
-
-                    ImageView {
-                        imageSource: "asset:///icons/ic_settings.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        preferredHeight: ui.px(1)
+                        background: Color.create(backend.dividerColor)
                     }
 
                     Container {
-                        leftPadding: ui.du(1.6)
-                        verticalAlignment: VerticalAlignment.Center
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
+                        opacity: backend.loggedIn ? 1.0 : 0.45
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
                         }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (backend.loggedIn) {
+                                        backend.reconnectE2EE();
+                                    }
+                                }
+                            }
+                        ]
+
                         Label {
-                            text: "Headless Memory Patch (128 MB)"
+                            text: backend.i18n.retryE2ee
+                            topMargin: 0
+                            bottomMargin: 0
+                            textStyle {
+                                base: SystemDefaults.TextStyles.TitleText
+                                color: Color.create(backend.primaryText)
+                            }
+                        }
+                        Label {
+                            text: backend.e2eeStatus.length > 0 ? backend.e2eeStatus : (backend.e2eeConnected ? backend.i18n.e2eeConnected : backend.i18n.e2eeTapReconnect)
+                            multiline: true
+                            topMargin: ui.du(0.3)
+                            bottomMargin: 0
+                            textStyle {
+                                base: SystemDefaults.TextStyles.SmallText
+                                color: Color.create(backend.secondaryText)
+                            }
+                        }
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        preferredHeight: ui.px(1)
+                        background: Color.create(backend.dividerColor)
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
+                        opacity: backend.loggedIn ? 1.0 : 0.45
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (backend.loggedIn) {
+                                        settingsSheet.close();
+                                        settingsSheet.logoutRequested();
+                                    }
+                                }
+                            }
+                        ]
+
+                        Label {
+                            text: backend.i18n.signOut
+                            topMargin: 0
+                            bottomMargin: 0
+                            textStyle {
+                                base: SystemDefaults.TextStyles.TitleText
+                                color: Color.create("#EF4444")
+                            }
+                        }
+                        Label {
+                            text: backend.i18n.signOutDesc
+                            multiline: true
+                            topMargin: ui.du(0.3)
+                            bottomMargin: 0
+                            textStyle {
+                                base: SystemDefaults.TextStyles.SmallText
+                                color: Color.create(backend.secondaryText)
+                            }
+                        }
+                    }
+
+                    Header {
+                        title: backend.i18n.secSystem
+                    }
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
+                        opacity: memoryPatch.busy ? 0.6 : 1.0
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (!memoryPatch.busy) {
+                                        memoryPatch.install();
+                                    }
+                                }
+                            }
+                        ]
+
+                        Label {
+                            text: backend.i18n.headlessPatchTitle
                             topMargin: 0
                             bottomMargin: 0
                             textStyle {
@@ -353,14 +417,14 @@ Sheet {
                         }
                         Label {
                             text: memoryPatch.busy
-                                ? "Installing patch..."
+                                ? backend.i18n.headlessPatchInstalling
                                 : (memoryPatch.headline.length > 0
                                     ? memoryPatch.headline
                                     : (memoryPatch.installed
-                                        ? "Installed (128 MB cap). Tap to reinstall or close app below."
+                                        ? backend.i18n.headlessPatchInstalled
                                         : (memoryPatch.rootAvailable
-                                            ? "Stock cap is 30 MB. Tap to install 128 MB root patch."
-                                            : "Requires AutoRoot v4 (/var/rootdata/use.root).")))
+                                            ? backend.i18n.headlessPatchStock
+                                            : backend.i18n.headlessPatchNoRoot)))
                             multiline: true
                             topMargin: ui.du(0.3)
                             bottomMargin: 0
@@ -370,211 +434,57 @@ Sheet {
                             }
                         }
                     }
-                }
 
-                Button {
-                    text: "Close Messenger10 to Apply"
-                    visible: memoryPatch.installed && memoryPatch.rootAvailable && !memoryPatch.busy
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftMargin: ui.du(2.0)
-                    rightMargin: ui.du(2.0)
-                    topMargin: 0
-                    bottomMargin: ui.du(1.2)
-                    onClicked: {
-                        memoryPatch.closeAll();
-                    }
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftMargin: ui.du(2.0)
-                    rightMargin: ui.du(2.0)
-                    preferredHeight: ui.px(1)
-                    background: Color.create(backend.dividerColor)
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-                    gestureHandlers: [
-                        TapHandler {
-                            onTapped: {
-                                settingsSheet.close();
-                                settingsSheet.openLogsRequested();
-                            }
+                    Button {
+                        text: backend.i18n.closeToApply
+                        visible: memoryPatch.installed && memoryPatch.rootAvailable && !memoryPatch.busy
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        topMargin: 0
+                        bottomMargin: ui.du(1.2)
+                        onClicked: {
+                            memoryPatch.closeAll();
                         }
-                    ]
-
-                    ImageView {
-                        imageSource: "asset:///icons/ic_logs.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
                     }
 
                     Container {
-                        leftPadding: ui.du(1.6)
-                        verticalAlignment: VerticalAlignment.Center
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
-                        Label {
-                            text: "Diagnostics & Logs"
-                            topMargin: 0
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.TitleText
-                                color: Color.create(backend.primaryText)
-                            }
-                        }
-                        Label {
-                            text: "Inspect daemon and connection logs"
-                            multiline: true
-                            topMargin: ui.du(0.3)
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.SmallText
-                                color: Color.create(backend.secondaryText)
-                            }
-                        }
-                    }
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftMargin: ui.du(2.0)
-                    rightMargin: ui.du(2.0)
-                    preferredHeight: ui.px(1)
-                    background: Color.create(backend.dividerColor)
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-                    gestureHandlers: [
-                        TapHandler {
-                            onTapped: {
-                                settingsSheet.close();
-                                settingsSheet.openLoginRequested();
-                            }
-                        }
-                    ]
-
-                    ImageView {
-                        imageSource: "asset:///icons/ic_account.png"
-                        filterColor: Color.create("#0084FF")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.2)
+                        rightMargin: ui.du(2.2)
+                        preferredHeight: ui.px(1)
+                        background: Color.create(backend.dividerColor)
                     }
 
                     Container {
-                        leftPadding: ui.du(1.6)
-                        verticalAlignment: VerticalAlignment.Center
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftPadding: ui.du(2.2)
+                        rightPadding: ui.du(2.2)
+                        topPadding: ui.du(1.5)
+                        bottomPadding: ui.du(1.5)
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
                         }
-                        Label {
-                            text: "Account"
-                            topMargin: 0
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.TitleText
-                                color: Color.create(backend.primaryText)
-                            }
-                        }
-                        Label {
-                            text: backend.loggedIn && backend.userName.length > 0 ? backend.userName : "Sign in or update cookies"
-                            multiline: true
-                            topMargin: ui.du(0.3)
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.SmallText
-                                color: Color.create(backend.secondaryText)
-                            }
-                        }
-                    }
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftMargin: ui.du(2.0)
-                    rightMargin: ui.du(2.0)
-                    preferredHeight: ui.px(1)
-                    background: Color.create(backend.dividerColor)
-                }
-
-                Container {
-                    horizontalAlignment: HorizontalAlignment.Fill
-                    leftPadding: ui.du(2.0)
-                    rightPadding: ui.du(2.0)
-                    topPadding: ui.du(1.4)
-                    bottomPadding: ui.du(1.4)
-                    opacity: backend.loggedIn ? 1.0 : 0.45
-                    layout: StackLayout {
-                        orientation: LayoutOrientation.LeftToRight
-                    }
-                    gestureHandlers: [
-                        TapHandler {
-                            onTapped: {
-                                if (backend.loggedIn) {
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
                                     settingsSheet.close();
-                                    settingsSheet.logoutRequested();
+                                    settingsSheet.openLogsRequested();
                                 }
                             }
-                        }
-                    ]
+                        ]
 
-                    ImageView {
-                        imageSource: "asset:///icons/ic_logout.png"
-                        filterColor: Color.create("#EF4444")
-                        loadEffect: ImageViewLoadEffect.None
-                        preferredWidth: ui.du(5.4)
-                        preferredHeight: ui.du(5.4)
-                        verticalAlignment: VerticalAlignment.Center
-                    }
-
-                    Container {
-                        leftPadding: ui.du(1.6)
-                        verticalAlignment: VerticalAlignment.Center
-                        layoutProperties: StackLayoutProperties {
-                            spaceQuota: 1
-                        }
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
                         Label {
-                            text: "Log out"
+                            text: backend.i18n.diagnosticsLogs
                             topMargin: 0
                             bottomMargin: 0
                             textStyle {
                                 base: SystemDefaults.TextStyles.TitleText
-                                color: Color.create("#EF4444")
+                                color: Color.create(backend.primaryText)
                             }
                         }
                         Label {
-                            text: "Clear saved credentials on this device"
+                            text: backend.i18n.diagnosticsLogsDesc
                             multiline: true
                             topMargin: ui.du(0.3)
                             bottomMargin: 0
@@ -583,17 +493,6 @@ Sheet {
                                 color: Color.create(backend.secondaryText)
                             }
                         }
-                    }
-                }
-
-                Label {
-                    text: "Messenger10 v0.1.0"
-                    horizontalAlignment: HorizontalAlignment.Center
-                    topMargin: ui.du(2.4)
-                    bottomMargin: ui.du(2.4)
-                    textStyle {
-                        fontSize: FontSize.XSmall
-                        color: Color.create(backend.secondaryText)
                     }
                 }
             }

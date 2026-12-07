@@ -17,15 +17,15 @@ Sheet {
 
     Page {
         titleBar: TitleBar {
-            title: "Unlock E2EE History"
+            title: backend.i18n.pinTitle
             dismissAction: ActionItem {
-                title: "Cancel"
+                title: backend.i18n.cancel
                 onTriggered: {
                     pinSheet.close();
                 }
             }
             acceptAction: ActionItem {
-                title: "Unlock"
+                title: backend.i18n.unlockBtn
                 enabled: !backend.busy && pinField.text.length == 6
                 onTriggered: {
                     backend.restoreHistoryPin(pinField.text);
@@ -33,33 +33,39 @@ Sheet {
             }
         }
 
-        ScrollView {
+        Container {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
+            background: Color.create(backend.pageBg)
 
-            Container {
+            ScrollView {
                 horizontalAlignment: HorizontalAlignment.Fill
-                leftPadding: ui.du(2.5)
-                rightPadding: ui.du(2.5)
-                topPadding: ui.du(2)
-                bottomPadding: ui.du(2.5)
-                layout: StackLayout {
-                    orientation: LayoutOrientation.TopToBottom
-                }
+                verticalAlignment: VerticalAlignment.Fill
 
-                Label {
-                    text: "Enter your 6-digit Messenger Secure Storage PIN to restore encrypted chat history."
-                    multiline: true
-                    textStyle {
-                        fontSize: FontSize.Small
-                        color: Color.create(backend.secondaryText)
+                Container {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    background: Color.create(backend.pageBg)
+                    leftPadding: ui.du(2.5)
+                    rightPadding: ui.du(2.5)
+                    topPadding: ui.du(2)
+                    bottomPadding: ui.du(2.5)
+                    layout: StackLayout {
+                        orientation: LayoutOrientation.TopToBottom
                     }
-                }
 
-                TextField {
-                    id: pinField
-                    topMargin: ui.du(1.8)
-                    hintText: "6-digit PIN"
+                    Label {
+                        text: backend.i18n.pinDesc
+                        multiline: true
+                        textStyle {
+                            fontSize: FontSize.Small
+                            color: Color.create(backend.secondaryText)
+                        }
+                    }
+
+                    TextField {
+                        id: pinField
+                        topMargin: ui.du(1.8)
+                        hintText: backend.i18n.pinHint
                     inputMode: TextFieldInputMode.Pin
                     maximumLength: 6
                     input {
@@ -96,7 +102,7 @@ Sheet {
                     Button {
                         horizontalAlignment: HorizontalAlignment.Fill
                         appearance: ControlAppearance.Primary
-                        text: "Unlock"
+                        text: backend.i18n.unlockBtn
                         enabled: !backend.busy && pinField.text.length == 6
                         onClicked: {
                             backend.restoreHistoryPin(pinField.text);
@@ -114,6 +120,7 @@ Sheet {
                     }
                 }
             }
+        }
         }
     }
 }

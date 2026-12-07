@@ -31,7 +31,7 @@ SceneCover {
                 }
 
                 Label {
-                    text: !backend.loggedIn ? "Messenger10" : (backend.unreadTotal > 0 ? ("" + backend.unreadTotal) : "All caught up")
+                    text: !backend.loggedIn ? "Messenger10" : (backend.unreadTotal > 0 ? ("" + backend.unreadTotal) : backend.i18n.allCaughtUp)
                     topMargin: 0
                     bottomMargin: 0
                     textStyle {
@@ -44,7 +44,7 @@ SceneCover {
                 }
 
                 Label {
-                    text: !backend.loggedIn ? "Not signed in" : (backend.unreadTotal == 1 ? "unread message" : (backend.unreadTotal > 1 ? "unread messages" : "No unread chats"))
+                    text: !backend.loggedIn ? backend.i18n.notSignedIn : (backend.unreadTotal == 1 ? backend.i18n.unreadOne : (backend.unreadTotal > 1 ? backend.i18n.unreadMany : backend.i18n.noUnreadChats))
                     topMargin: 2
                     bottomMargin: 0
                     textStyle {

@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "i18n.h"
 
 #include <bb/AbstractBpsEventHandler>
 #include <bb/cascades/Application>
@@ -23,6 +24,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QMap>
 #include <QNetworkRequest>
 #include <QProcessEnvironment>
@@ -124,17 +126,15 @@ Backend::Backend(QObject *parent)
     m_voiceTimer->setInterval(1000);
     connect(m_voiceTimer, SIGNAL(timeout()), this, SLOT(onVoiceTick()));
 
-    bb::device::DisplayInfo disp;
-    if (disp.displayTechnology() == bb::device::DisplayTechnology::Oled) {
-        m_darkPageBg = "#000000";
-    } else if (disp.displayTechnology() == bb::device::DisplayTechnology::Lcd || disp.pixelSize().width() == 1440) {
-        m_darkPageBg = "#181818";
-    } else {
-        m_darkPageBg = "#000000";
-    }
+    m_darkPageBg = "#000000";
 
     m_lightMode = settings.value("ui/lightMode", false).toBool();
     m_compactMode = settings.value("ui/compactMode", false).toBool();
+    m_language = settings.value("ui/language").toString();
+    if (m_language != "vi" && m_language != "en") {
+        m_language = QLocale::system().name().startsWith("vi") ? "vi" : "en";
+    }
+    m_i18n = buildI18nMap(m_language);
     m_mutedThreads = QSet<QString>::fromList(settings.value("ui/mutedThreads").toStringList());
     if (m_lightMode) {
         applyTheme();
@@ -542,6 +542,30 @@ void Backend::toggleCompactMode()
 {
     setCompactMode(!m_compactMode);
     emit toast(m_compactMode ? QString("Compact Mode") : QString("Standard View"));
+}
+
+QString Backend::language() const
+{
+    return m_language;
+}
+
+QVariantMap Backend::i18n() const
+{
+    return m_i18n;
+}
+
+void Backend::setLanguage(const QString &lang)
+{
+    const QString norm = (lang == "vi") ? "vi" : "en";
+    if (m_language == norm) {
+        return;
+    }
+    m_language = norm;
+    m_i18n = buildI18nMap(m_language);
+    QSettings settings("Nhatu3rn", "Messenger10");
+    settings.setValue("ui/language", m_language);
+    settings.sync();
+    emit languageChanged();
 }
 int Backend::unreadTotal() const { return m_unreadTotal; }
 QString Backend::latestThreadName() const { return m_latestThreadName; }

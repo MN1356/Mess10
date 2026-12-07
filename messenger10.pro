@@ -8,8 +8,8 @@ LIBS += -lbbcascades -lbbdata -lbbsystem -lbbdevice -lbbplatform -lbbpim -lunifi
 QMAKE_LFLAGS += -Wl,-rpath-link,$${QNX_DIR}/$${QNX_CPUDIR}/usr/lib/qt4/lib
 QMAKE_CXXFLAGS += -Wno-psabi
 
-SOURCES += src/main.cpp src/backend.cpp src/call_audio.cpp src/voice_recorder.cpp src/hub_integration.cpp src/memory_patch.cpp
-HEADERS += src/backend.h src/call_audio.h src/voice_recorder.h src/hub_integration.h src/memory_patch.h
+SOURCES += src/main.cpp src/backend.cpp src/call_audio.cpp src/voice_recorder.cpp src/hub_integration.cpp src/memory_patch.cpp src/i18n.cpp
+HEADERS += src/backend.h src/call_audio.h src/voice_recorder.h src/hub_integration.h src/memory_patch.h src/i18n.h
 
 DESTDIR = app
 OBJECTS_DIR = obj

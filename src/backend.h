@@ -71,6 +71,8 @@ class Backend : public QObject
     Q_PROPERTY(bool callMinimized READ callMinimized WRITE setCallMinimized NOTIFY callChanged)
     Q_PROPERTY(bool lightMode READ lightMode WRITE setLightMode NOTIFY themeChanged)
     Q_PROPERTY(bool compactMode READ compactMode WRITE setCompactMode NOTIFY compactModeChanged)
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+    Q_PROPERTY(QVariantMap i18n READ i18n NOTIFY languageChanged)
     Q_PROPERTY(QString pageBg READ pageBg NOTIFY themeChanged)
     Q_PROPERTY(QString surfaceBg READ surfaceBg NOTIFY themeChanged)
     Q_PROPERTY(QString dividerColor READ dividerColor NOTIFY themeChanged)
@@ -150,6 +152,8 @@ public:
     bool callMinimized() const;
     bool lightMode() const;
     bool compactMode() const;
+    QString language() const;
+    QVariantMap i18n() const;
     QString pageBg() const;
     QString surfaceBg() const;
     QString dividerColor() const;
@@ -221,6 +225,7 @@ public:
     Q_INVOKABLE void toggleLightMode();
     Q_INVOKABLE void setCompactMode(bool on);
     Q_INVOKABLE void toggleCompactMode();
+    Q_INVOKABLE void setLanguage(const QString &lang);
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void openFile(const QString &path, const QString &fileName, const QString &mimeType);
     Q_INVOKABLE void copyText(const QString &text);
@@ -250,6 +255,7 @@ Q_SIGNALS:
     void callChanged();
     void themeChanged();
     void compactModeChanged();
+    void languageChanged();
     void replyChanged();
     void shareChanged();
     void voiceChanged();
@@ -353,6 +359,8 @@ private:
     bool m_lightMode;
     bool m_compactMode;
     QString m_darkPageBg;
+    QString m_language;
+    QVariantMap m_i18n;
     int m_unreadTotal;
     QString m_latestThreadName;
     QString m_latestThreadSnippet;

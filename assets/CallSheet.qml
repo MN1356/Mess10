@@ -56,7 +56,7 @@ Sheet {
 
                 Label {
                     leftMargin: ui.du(0.8)
-                    text: backend.callType == "video" ? "Messenger Video" : "Messenger Voice"
+                    text: backend.callType == "video" ? backend.i18n.messengerVideo : backend.i18n.messengerVoice
                     verticalAlignment: VerticalAlignment.Center
                     layoutProperties: StackLayoutProperties {
                         spaceQuota: 1
@@ -199,11 +199,11 @@ Sheet {
                 Label {
                     topMargin: ui.du(0.6)
                     horizontalAlignment: HorizontalAlignment.Center
-                    text: backend.callState == "ringing" ? ("Incoming " + backend.callType + " call") :
-                          backend.callState == "calling" ? "Calling..." :
-                          backend.callState == "ringing_out" ? "Ringing..." :
-                          backend.callState == "connecting" ? "Connecting..." :
-                          ("In call · " + (backend.callDurationText.length > 0 ? backend.callDurationText : "00:00"))
+                    text: backend.callState == "ringing" ? (backend.callType == "video" ? backend.i18n.incomingVideo : backend.i18n.incomingVoice) :
+                          backend.callState == "calling" ? backend.i18n.calling :
+                          backend.callState == "ringing_out" ? backend.i18n.ringing :
+                          backend.callState == "connecting" ? backend.i18n.connectingCallEllipsis :
+                          (backend.i18n.inCallPrefix + (backend.callDurationText.length > 0 ? backend.callDurationText : "00:00"))
                     textStyle {
                         fontSize: FontSize.Medium
                         fontWeight: FontWeight.Bold
@@ -270,7 +270,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.8)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "Decline"
+                            text: backend.i18n.decline
                             textStyle {
                                 fontSize: FontSize.XSmall
                                 color: Color.create(backend.secondaryText)
@@ -318,7 +318,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.8)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "Answer"
+                            text: backend.i18n.answer
                             textStyle {
                                 fontSize: FontSize.XSmall
                                 color: Color.create(backend.secondaryText)
@@ -381,7 +381,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.8)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: backend.callMuted ? "Unmute" : "Mute"
+                            text: backend.callMuted ? backend.i18n.unmuteMic : backend.i18n.muteMic
                             textStyle {
                                 fontSize: FontSize.XSmall
                                 color: Color.create(backend.secondaryText)
@@ -433,7 +433,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.8)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: backend.callSpeaker ? "Speaker" : "Earpiece"
+                            text: backend.callSpeaker ? backend.i18n.speakerOn : backend.i18n.earpiece
                             textStyle {
                                 fontSize: FontSize.XSmall
                                 color: Color.create(backend.secondaryText)
@@ -482,7 +482,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.8)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "End"
+                            text: backend.i18n.endCall
                             textStyle {
                                 fontSize: FontSize.XSmall
                                 color: Color.create(backend.secondaryText)

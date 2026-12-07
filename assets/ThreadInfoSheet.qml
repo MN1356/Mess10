@@ -32,18 +32,23 @@ Sheet {
 
     Page {
         titleBar: TitleBar {
-            title: "Chat Info"
+            title: backend.i18n.chatInfo
             dismissAction: ActionItem {
-                title: "Close"
+                title: backend.i18n.close
                 onTriggered: {
                     threadInfoSheet.close();
                 }
             }
         }
 
-        ScrollView {
+        Container {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
+            background: Color.create(backend.pageBg)
+
+            ScrollView {
+                horizontalAlignment: HorizontalAlignment.Fill
+                verticalAlignment: VerticalAlignment.Fill
 
             Container {
                 horizontalAlignment: HorizontalAlignment.Fill
@@ -235,7 +240,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.6)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "Audio"
+                            text: backend.i18n.audioCall
                             textStyle {
                                 fontSize: FontSize.XXSmall
                                 color: Color.create(backend.secondaryText)
@@ -285,7 +290,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.6)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "Profile"
+                            text: backend.i18n.profile
                             textStyle {
                                 fontSize: FontSize.XXSmall
                                 color: Color.create(backend.secondaryText)
@@ -334,7 +339,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.6)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: backend.activeThreadMuted ? "Unmute" : "Mute"
+                            text: backend.activeThreadMuted ? backend.i18n.unmute : backend.i18n.mute
                             textStyle {
                                 fontSize: FontSize.XXSmall
                                 color: Color.create(backend.secondaryText)
@@ -387,7 +392,7 @@ Sheet {
                         Label {
                             topMargin: ui.du(0.6)
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "Search"
+                            text: backend.i18n.search
                             textStyle {
                                 fontSize: FontSize.XXSmall
                                 color: Color.create(backend.secondaryText)
@@ -407,7 +412,7 @@ Sheet {
 
                     TextField {
                         id: chatSearchField
-                        hintText: "Search messages in this chat..."
+                        hintText: backend.i18n.searchMessagesHint
                         input.submitKey: SubmitKey.Search
                         onTextChanging: {
                             threadInfoSheet.runSearch(text);
@@ -417,7 +422,7 @@ Sheet {
                     Label {
                         visible: chatSearchField.text.trim().length > 0 && searchModel.size() == 0
                         topMargin: ui.du(1.0)
-                        text: "No matching messages in loaded history."
+                        text: backend.i18n.noSearchResults
                         textStyle {
                             fontSize: FontSize.XSmall
                             color: Color.create(backend.secondaryText)
@@ -502,16 +507,16 @@ Sheet {
 
                     SegmentedControl {
                         Option {
-                            text: "Photos"
+                            text: backend.i18n.tabPhotos
                             value: "photos"
                             selected: true
                         }
                         Option {
-                            text: "Files"
+                            text: backend.i18n.tabFiles
                             value: "files"
                         }
                         Option {
-                            text: "Links"
+                            text: backend.i18n.tabLinks
                             value: "links"
                         }
                         onSelectedValueChanged: {
@@ -525,7 +530,7 @@ Sheet {
                         visible: sharedModel.size() == 0
                         topMargin: ui.du(1.2)
                         horizontalAlignment: HorizontalAlignment.Center
-                        text: "No items in loaded conversation history."
+                        text: backend.i18n.noSharedItems
                         textStyle {
                             fontSize: FontSize.XSmall
                             color: Color.create(backend.secondaryText)
@@ -592,7 +597,7 @@ Sheet {
                                             orientation: LayoutOrientation.TopToBottom
                                         }
                                         Label {
-                                            text: (ListItemData.image_url && ListItemData.image_url.length > 0) ? ("Photo from " + ListItemData.sender_name) :
+                                            text: (ListItemData.image_url && ListItemData.image_url.length > 0) ? (backend.i18n.photoFromPrefix + ListItemData.sender_name) :
                                                   (ListItemData.file_name && ListItemData.file_name.length > 0) ? ListItemData.file_name :
                                                   (ListItemData.link_title && ListItemData.link_title.length > 0) ? ListItemData.link_title : ListItemData.link_url
                                             textFormat: TextFormat.Plain
@@ -620,7 +625,7 @@ Sheet {
                 // Section: More actions
                 Header {
                     topMargin: ui.du(2.2)
-                    title: "More actions"
+                    title: backend.i18n.moreActions
                 }
 
                 Container {
@@ -682,7 +687,7 @@ Sheet {
                                     orientation: LayoutOrientation.TopToBottom
                                 }
                                 Label {
-                                    text: "Media, files & links"
+                                    text: backend.i18n.mediaFilesLinks
                                     textStyle {
                                         fontSize: FontSize.Medium
                                         color: Color.create(backend.primaryText)
@@ -734,7 +739,7 @@ Sheet {
                             Label {
                                 leftMargin: ui.du(1.4)
                                 verticalAlignment: VerticalAlignment.Center
-                                text: "Search in conversation"
+                                text: backend.i18n.searchInChat
                                 layoutProperties: StackLayoutProperties {
                                     spaceQuota: 1
                                 }
@@ -781,7 +786,7 @@ Sheet {
                             Label {
                                 leftMargin: ui.du(1.4)
                                 verticalAlignment: VerticalAlignment.Center
-                                text: backend.hasMoreHistory ? "Load older messages" : "All history loaded"
+                                text: backend.hasMoreHistory ? backend.i18n.loadOlder : backend.i18n.allHistoryLoaded
                                 layoutProperties: StackLayoutProperties {
                                     spaceQuota: 1
                                 }
@@ -797,7 +802,7 @@ Sheet {
                 // Section: Privacy & support
                 Header {
                     topMargin: ui.du(1.8)
-                    title: "Privacy & support"
+                    title: backend.i18n.privacySupport
                 }
 
                 Container {
@@ -855,14 +860,14 @@ Sheet {
                                     orientation: LayoutOrientation.TopToBottom
                                 }
                                 Label {
-                                    text: "Notifications"
+                                    text: backend.i18n.notificationsLabel
                                     textStyle {
                                         fontSize: FontSize.Medium
                                         color: Color.create(backend.primaryText)
                                     }
                                 }
                                 Label {
-                                    text: backend.activeThreadMuted ? "Muted for this chat" : "Enabled"
+                                    text: backend.activeThreadMuted ? backend.i18n.notificationsMuted : backend.i18n.notificationsOn
                                     textStyle {
                                         fontSize: FontSize.XXSmall
                                         color: Color.create(backend.secondaryText)
@@ -903,14 +908,14 @@ Sheet {
                                     orientation: LayoutOrientation.TopToBottom
                                 }
                                 Label {
-                                    text: "End-to-end encryption"
+                                    text: backend.i18n.e2eeLabel
                                     textStyle {
                                         fontSize: FontSize.Medium
                                         color: Color.create(backend.primaryText)
                                     }
                                 }
                                 Label {
-                                    text: backend.activeThreadEncrypted ? (backend.e2eeConnected ? "Active" : (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : "Connecting")) : "Standard Messenger chat"
+                                    text: backend.activeThreadEncrypted ? (backend.e2eeConnected ? backend.i18n.active : (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : backend.i18n.connectingCall)) : backend.i18n.standardChat
                                     textStyle {
                                         fontSize: FontSize.XXSmall
                                         color: Color.create(backend.secondaryText)
@@ -968,14 +973,14 @@ Sheet {
                                         orientation: LayoutOrientation.TopToBottom
                                     }
                                     Label {
-                                        text: "Encrypted history"
+                                        text: backend.i18n.encryptedHistory
                                         textStyle {
                                             fontSize: FontSize.Medium
                                             color: Color.create(backend.primaryText)
                                         }
                                     }
                                     Label {
-                                        text: backend.historyEnrolled ? "Unlocked" : "Tap to unlock with 6-digit PIN"
+                                        text: backend.historyEnrolled ? backend.i18n.unlockedLabel : backend.i18n.tapToUnlockPin
                                         textStyle {
                                             fontSize: FontSize.XXSmall
                                             color: Color.create(backend.secondaryText)
@@ -1016,7 +1021,7 @@ Sheet {
                                 Label {
                                     leftMargin: ui.du(1.4)
                                     verticalAlignment: VerticalAlignment.Center
-                                    text: "Reconnect E2EE session"
+                                    text: backend.i18n.reconnectE2eeSession
                                     layoutProperties: StackLayoutProperties {
                                         spaceQuota: 1
                                     }
@@ -1030,6 +1035,7 @@ Sheet {
                     }
                 }
             }
+        }
         }
     }
 }

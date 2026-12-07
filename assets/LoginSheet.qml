@@ -112,15 +112,15 @@ Sheet {
 
     Page {
         titleBar: TitleBar {
-            title: "Sign in to Facebook"
+            title: backend.i18n.loginTitle
             dismissAction: ActionItem {
-                title: "Cancel"
+                title: backend.i18n.cancel
                 onTriggered: {
                     loginSheet.close();
                 }
             }
             acceptAction: ActionItem {
-                title: authMode.selectedValue == "cookies" ? "Log in" : (backend.nativeStepId.indexOf("2fa") >= 0 || backend.nativeStepId.indexOf("code") >= 0 ? "Verify" : "Continue")
+                title: authMode.selectedValue == "cookies" ? backend.i18n.logInAction : (backend.nativeStepId.indexOf("2fa") >= 0 || backend.nativeStepId.indexOf("code") >= 0 ? backend.i18n.verifyAction : backend.i18n.continueAction)
                 enabled: !backend.busy && backend.nativeStepType != "display_and_wait" && (authMode.selectedValue == "cookies" || backend.nativeFields.length > 0 || backend.nativeStepType == "cookies")
                 onTriggered: {
                     if (authMode.selectedValue == "cookies") {
@@ -132,9 +132,14 @@ Sheet {
             }
         }
 
-        ScrollView {
+        Container {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
+            background: Color.create(backend.pageBg)
+
+            ScrollView {
+                horizontalAlignment: HorizontalAlignment.Fill
+                verticalAlignment: VerticalAlignment.Fill
 
             Container {
                 horizontalAlignment: HorizontalAlignment.Fill
@@ -153,12 +158,12 @@ Sheet {
                     SegmentedControl {
                         id: authMode
                         Option {
-                            text: "Email / Pass"
+                            text: backend.i18n.tabPassword
                             value: "native"
                             selected: true
                         }
                         Option {
-                            text: "Cookies"
+                            text: backend.i18n.tabCookies
                             value: "cookies"
                         }
                         onSelectedValueChanged: {
@@ -177,7 +182,7 @@ Sheet {
                     }
 
                     Label {
-                        text: "Tip: If Facebook flags new device logins on your account, use the Cookies tab instead."
+                        text: backend.i18n.cookiesTip
                         multiline: true
                         bottomMargin: 8
                         textStyle {
@@ -219,7 +224,7 @@ Sheet {
                         }
                         TextField {
                             id: nfField0
-                            hintText: "Email or phone"
+                            hintText: backend.i18n.emailOrPhone
                             input {
                                 submitKey: backend.nativeFields.length == 1 ? SubmitKey.Done : SubmitKey.Next
                                 onSubmitted: {
@@ -241,7 +246,7 @@ Sheet {
                         }
                         TextField {
                             id: nfField1
-                            hintText: "Password"
+                            hintText: backend.i18n.passwordHint
                             input {
                                 submitKey: backend.nativeFields.length == 2 ? SubmitKey.Done : SubmitKey.Next
                                 onSubmitted: {
@@ -263,7 +268,7 @@ Sheet {
                         }
                         TextField {
                             id: nfField2
-                            hintText: "Input"
+                            hintText: backend.i18n.inputHint
                             input {
                                 submitKey: SubmitKey.Done
                                 onSubmitted: {
@@ -280,7 +285,7 @@ Sheet {
                         horizontalAlignment: HorizontalAlignment.Fill
                         Button {
                             horizontalAlignment: HorizontalAlignment.Fill
-                            text: "Continue"
+                            text: backend.i18n.continueAction
                             enabled: !backend.busy
                             onClicked: {
                                 loginSheet.submitNative();
@@ -360,7 +365,7 @@ Sheet {
                         }
                         TextArea {
                             id: nativeCookiePaste
-                            hintText: "Paste Facebook cookie JSON / header here"
+                            hintText: backend.i18n.pasteCookiesHint
                             textFormat: TextFormat.Plain
                             autoSize.maxLineCount: 4
                             input {
@@ -370,7 +375,7 @@ Sheet {
                         Button {
                             topMargin: 8
                             horizontalAlignment: HorizontalAlignment.Fill
-                            text: "Verify with cookies"
+                            text: backend.i18n.verifyCookies
                             enabled: !backend.busy
                             onClicked: {
                                 loginSheet.submitNative();
@@ -394,7 +399,7 @@ Sheet {
                         }
                         Label {
                             topMargin: 8
-                            text: "Waiting for approval on another device..."
+                            text: backend.i18n.waitingApproval
                             textStyle {
                                 fontSize: FontSize.Small
                                 color: Color.create(backend.secondaryText)
@@ -412,7 +417,7 @@ Sheet {
                         Container {
                             visible: backend.nativeCanCancel
                             Button {
-                                text: "Go back / Try another way"
+                                text: backend.i18n.tryAnotherWay
                                 enabled: backend.nativeCanCancel
                                 onClicked: {
                                     backend.cancelNativeLogin();
@@ -422,7 +427,7 @@ Sheet {
                         Container {
                             visible: backend.nativeStepType.length == 0 && !backend.busy
                             Button {
-                                text: "Reload sign-in"
+                                text: backend.i18n.reloadSignIn
                                 onClicked: {
                                     backend.startNativeLogin("messenger-lite-android");
                                 }
@@ -439,7 +444,7 @@ Sheet {
                     }
 
                     Label {
-                        text: "Quick paste (Cookie-Editor JSON, Cookie header, or cookies.txt):"
+                        text: backend.i18n.quickPasteLabel
                     multiline: true
                     textStyle {
                         fontSize: FontSize.Small
@@ -449,7 +454,7 @@ Sheet {
                 TextArea {
                     id: pasteField
                     topMargin: 8
-                    hintText: "Paste full cookie JSON / header here to auto-fill"
+                    hintText: backend.i18n.quickPasteHint
                     textFormat: TextFormat.Plain
                     autoSize.maxLineCount: 4
                     input {
@@ -479,7 +484,7 @@ Sheet {
                 }
                 TextField {
                     id: xsField
-                    hintText: "xs cookie value"
+                    hintText: backend.i18n.xsHint
                     inputMode: TextFieldInputMode.Text
                     input {
                         flags: TextInputFlag.AutoCorrectionOff | TextInputFlag.AutoCapitalizationOff | TextInputFlag.SpellCheckOff | TextInputFlag.PredictionOff
@@ -496,7 +501,7 @@ Sheet {
                 }
                 TextField {
                     id: cUserField
-                    hintText: "Numeric Facebook user ID"
+                    hintText: backend.i18n.cUserHint
                     inputMode: TextFieldInputMode.NumbersAndPunctuation
                     input {
                         flags: TextInputFlag.AutoCorrectionOff | TextInputFlag.AutoCapitalizationOff | TextInputFlag.SpellCheckOff | TextInputFlag.PredictionOff
@@ -513,7 +518,7 @@ Sheet {
                 }
                 TextField {
                     id: datrField
-                    hintText: "datr cookie value"
+                    hintText: backend.i18n.datrHint
                     inputMode: TextFieldInputMode.Text
                     input {
                         flags: TextInputFlag.AutoCorrectionOff | TextInputFlag.AutoCapitalizationOff | TextInputFlag.SpellCheckOff | TextInputFlag.PredictionOff
@@ -528,7 +533,7 @@ Sheet {
                         topPadding: 18
                         horizontalAlignment: HorizontalAlignment.Center
                         Button {
-                            text: "Log in with Cookies"
+                            text: backend.i18n.loginWithCookiesBtn
                             enabled: !backend.busy
                             onClicked: {
                                 backend.loginBundle(xsField.text, cUserField.text, datrField.text, pasteField.text);
@@ -566,6 +571,7 @@ Sheet {
                     }
                 }
             }
+        }
         }
     }
 }

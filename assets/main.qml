@@ -6,7 +6,7 @@ NavigationPane {
 
     Menu.definition: MenuDefinition {
         helpAction: HelpActionItem {
-            title: "Info"
+            title: backend.i18n.info
             imageSource: "asset:///icons/ic_info.png"
             onTriggered: {
                 rootPage.openInfo();
@@ -14,7 +14,7 @@ NavigationPane {
         }
         actions: [
             ActionItem {
-                title: "Logs"
+                title: backend.i18n.logs
                 imageSource: "asset:///icons/ic_logs.png"
                 onTriggered: {
                     rootPage.openLogs();
@@ -22,7 +22,7 @@ NavigationPane {
             }
         ]
         settingsAction: SettingsActionItem {
-            title: "Settings"
+            title: backend.i18n.settings
             imageSource: "asset:///icons/ic_settings.png"
             onTriggered: {
                 rootPage.openSettings();
@@ -92,16 +92,16 @@ NavigationPane {
         }
 
         function openInfo() {
-            var acct = (backend.loggedIn && backend.userName.length > 0) ? backend.userName : "Not signed in";
-            var conn = backend.connected ? "Connected" : "Offline";
-            var e2ee = backend.e2eeConnected ? "Active" : (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : "Inactive");
-            infoDialog.body = "Messenger 10 for BlackBerry 10\nAccount: " + acct + "\nStatus: " + conn + "\nE2EE: " + e2ee;
+            var acct = (backend.loggedIn && backend.userName.length > 0) ? backend.userName : backend.i18n.notSignedIn;
+            var conn = backend.connected ? backend.i18n.connected : backend.i18n.offline;
+            var e2ee = backend.e2eeConnected ? backend.i18n.active : (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : backend.i18n.inactive);
+            infoDialog.body = backend.i18n.aboutAccountPrefix + acct + backend.i18n.aboutStatusPrefix + conn + backend.i18n.aboutE2eePrefix + e2ee;
             infoDialog.show();
         }
 
         function openPin() {
             if (backend.historyEnrolled) {
-                showToast("E2EE history is already unlocked");
+                showToast(backend.i18n.e2eeAlreadyUnlocked);
                 return;
             }
             var sheet = pinSheetDef.createObject();
@@ -140,7 +140,7 @@ NavigationPane {
         }
 
         titleBar: TitleBar {
-            title: backend.loggedIn ? (backend.userName.length > 0 ? backend.userName : "Chats") : "Messenger10"
+            title: backend.loggedIn ? (backend.userName.length > 0 ? backend.userName : backend.i18n.chats) : "Messenger10"
             scrollBehavior: TitleBarScrollBehavior.Sticky
         }
 
@@ -241,7 +241,7 @@ NavigationPane {
                         orientation: LayoutOrientation.TopToBottom
                     }
                     Label {
-                        text: "Share: " + backend.pendingShareLabel
+                        text: backend.i18n.sharePrefix + backend.pendingShareLabel
                         textFormat: TextFormat.Plain
                         textStyle {
                             fontSize: FontSize.XSmall
@@ -250,7 +250,7 @@ NavigationPane {
                         }
                     }
                     Label {
-                        text: "Tap a conversation to send"
+                        text: backend.i18n.shareToChat
                         textStyle {
                             fontSize: FontSize.XXSmall
                             color: Color.create(backend.secondaryText)
@@ -262,7 +262,7 @@ NavigationPane {
                     leftPadding: ui.du(1.0)
                     verticalAlignment: VerticalAlignment.Center
                     Button {
-                        text: "Cancel"
+                        text: backend.i18n.cancel
                         focusPolicy: FocusPolicy.None
                         onClicked: {
                             backend.clearPendingShare();
@@ -285,7 +285,7 @@ NavigationPane {
 
                 TextField {
                     id: searchField
-                    hintText: "Search conversations..."
+                    hintText: backend.i18n.searchHint
                     verticalAlignment: VerticalAlignment.Center
                     layoutProperties: StackLayoutProperties {
                         spaceQuota: 1
@@ -303,7 +303,7 @@ NavigationPane {
                     leftPadding: ui.du(1)
                     verticalAlignment: VerticalAlignment.Center
                     Button {
-                        text: "Done"
+                        text: backend.i18n.done
                         onClicked: {
                             rootPage.toggleSearch();
                         }
@@ -346,7 +346,7 @@ NavigationPane {
 
                 Label {
                     topMargin: ui.du(0.8)
-                    text: "Sign in with your Facebook account or cookies to sync chats, media, and voice calls."
+                    text: backend.i18n.welcomeDesc
                     multiline: true
                     horizontalAlignment: HorizontalAlignment.Center
                     textStyle {
@@ -379,7 +379,7 @@ NavigationPane {
                     horizontalAlignment: HorizontalAlignment.Fill
                     Button {
                         horizontalAlignment: HorizontalAlignment.Fill
-                        text: "Sign in"
+                        text: backend.i18n.signIn
                         appearance: ControlAppearance.Primary
                         onClicked: {
                             rootPage.openLogin("native");
@@ -392,7 +392,7 @@ NavigationPane {
                     horizontalAlignment: HorizontalAlignment.Fill
                     Button {
                         horizontalAlignment: HorizontalAlignment.Fill
-                        text: "Sign in with Cookies"
+                        text: backend.i18n.signInCookies
                         onClicked: {
                             rootPage.openLogin("cookies");
                         }
@@ -663,7 +663,7 @@ NavigationPane {
 
         actions: [
             ActionItem {
-                title: "Refresh"
+                title: backend.i18n.refresh
                 imageSource: "asset:///icons/ic_refresh.png"
                 ActionBar.placement: ActionBarPlacement.OnBar
                 enabled: backend.loggedIn
@@ -672,7 +672,7 @@ NavigationPane {
                 }
             },
             ActionItem {
-                title: "Search"
+                title: backend.i18n.search
                 imageSource: "asset:///icons/ic_search.png"
                 ActionBar.placement: ActionBarPlacement.Signature
                 enabled: backend.loggedIn
@@ -681,7 +681,7 @@ NavigationPane {
                 }
             },
             ActionItem {
-                title: "Load more"
+                title: backend.i18n.loadMore
                 imageSource: "asset:///icons/ic_history.png"
                 ActionBar.placement: ActionBarPlacement.OnBar
                 enabled: backend.loggedIn && !backend.busy
@@ -699,15 +699,15 @@ NavigationPane {
         SystemDialog {
             id: infoDialog
             title: "Messenger 10"
-            confirmButton.label: "OK"
+            confirmButton.label: backend.i18n.ok
             cancelButton.label: ""
         },
         SystemDialog {
             id: logoutDialog
-            title: "Log out"
-            body: "Log out of Messenger10? Saved credentials on this device will be cleared."
-            confirmButton.label: "Log out"
-            cancelButton.label: "Cancel"
+            title: backend.i18n.logoutTitle
+            body: backend.i18n.logoutBody
+            confirmButton.label: backend.i18n.logoutTitle
+            cancelButton.label: backend.i18n.cancel
             onFinished: {
                 if (result == SystemUiResult.ConfirmButtonSelection) {
                     backend.logout();

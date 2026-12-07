@@ -15,15 +15,15 @@ Sheet {
 
     Page {
         titleBar: TitleBar {
-            title: "Photo"
+            title: backend.i18n.photoTitle
             dismissAction: ActionItem {
-                title: "Close"
+                title: backend.i18n.close
                 onTriggered: {
                     imageViewerSheet.close();
                 }
             }
             acceptAction: ActionItem {
-                title: "Open"
+                title: backend.i18n.open
                 enabled: imageViewerSheet.imageUrl.length > 0
                 onTriggered: {
                     backend.openFile(imageViewerSheet.imageUrl, "image.jpg", "image/jpeg");
