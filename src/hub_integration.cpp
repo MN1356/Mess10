@@ -19,8 +19,8 @@ static const char *HUB_ICON_OPEN        = "ic_hub_open.png";
 static const char *HUB_ICON_MARK_READ   = "ic_hub_mark_read.png";
 static const char *HUB_ICON_MARK_UNREAD = "ic_hub_mark_unread.png";
 
-static const char *HUB_SERVICE_URL   = "io.github.nhatu3rn.messengerbb10.hub";
-static const char *HUB_INVOKE_TARGET = "io.github.nhatu3rn.messengerbb10";
+static const char *HUB_SERVICE_URL   = "com.NhatLee.MessengerX.hub";
+static const char *HUB_INVOKE_TARGET = "com.NhatLee.MessengerX";
 static const char *HUB_MIME_TYPE     = "application/vnd.messenger10.hub.chat";
 static const long long HUB_CATEGORY_ID = 1;
 static const int HUB_SCHEMA_VERSION  = 1;

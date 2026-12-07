@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
-    <id>io.github.nhatu3rn.messengerbb10</id>
+    <id>com.NhatLee.MessengerX</id>
     <name>Messenger10</name>
     <versionNumber>0.1.0</versionNumber>
     <buildId>1</buildId>
@@ -75,7 +75,7 @@
     <permission>access_pimdomain_messages</permission>
     <permission system="true">_sys_access_pim_unified</permission>
 
-    <invoke-target id="io.github.nhatu3rn.messengerbb10">
+    <invoke-target id="com.NhatLee.MessengerX">
         <invoke-target-type>application</invoke-target-type>
         <entry-point-id>Messenger10</entry-point-id>
         <filter>
@@ -108,12 +108,12 @@
         </filter>
     </invoke-target>
 
-    <invoke-target id="io.github.nhatu3rn.messengerbb10.service">
+    <invoke-target id="com.NhatLee.MessengerX.service">
         <invoke-target-type>application.headless</invoke-target-type>
         <invoke-target-name>Messenger10 Service</invoke-target-name>
         <entry-point-id>Messenger10Headless</entry-point-id>
         <filter>
-            <action>io.github.nhatu3rn.messengerbb10.service.START</action>
+            <action>com.NhatLee.MessengerX.service.START</action>
             <mime-type>*</mime-type>
             <property var="uris" value="data://local"/>
         </filter>

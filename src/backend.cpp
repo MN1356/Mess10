@@ -2988,7 +2988,7 @@ void Backend::postMessageNotification(const QString &threadId, const QVariantMap
     }
 
     bb::system::InvokeRequest req;
-    req.setTarget("io.github.nhatu3rn.messengerbb10");
+    req.setTarget("com.NhatLee.MessengerX");
     req.setAction("bb.action.OPEN");
     req.setMimeType("text/plain");
     req.setData(threadId.toUtf8());
@@ -3043,7 +3043,7 @@ void Backend::showIncomingCallDialog(const QString &callerName, const QString &c
     m_callNotifDeclineBtn = new bb::system::SystemUiButton("Decline");
 
     bb::system::InvokeRequest acceptReq;
-    acceptReq.setTarget("io.github.nhatu3rn.messengerbb10");
+    acceptReq.setTarget("com.NhatLee.MessengerX");
     acceptReq.setAction("bb.action.OPEN");
     acceptReq.setMimeType("text/plain");
     acceptReq.setData(QByteArray("call_accept"));
@@ -3136,8 +3136,8 @@ void Backend::invokeHeadlessStart()
         return;
     }
     bb::system::InvokeRequest req;
-    req.setTarget("io.github.nhatu3rn.messengerbb10.service");
-    req.setAction("io.github.nhatu3rn.messengerbb10.service.START");
+    req.setTarget("com.NhatLee.MessengerX.service");
+    req.setAction("com.NhatLee.MessengerX.service.START");
     req.setMimeType("*");
     req.setUri(QUrl("data://local"));
     m_invoke->invoke(req);
