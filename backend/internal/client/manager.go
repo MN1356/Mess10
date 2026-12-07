@@ -1741,7 +1741,7 @@ func (m *Manager) SendMediaWithOptions(ctx context.Context, threadID int64, file
 
 	var msgID string
 	if isEncrypted {
-		if e2ee == nil || !e2eeReady {
+		if e2ee == nil || !e2eeReady || !e2ee.IsConnected() {
 			var waitErr error
 			e2ee, waitErr = m.waitForE2EE(ctx, 8*time.Second)
 			if waitErr != nil {
@@ -2227,8 +2227,17 @@ func isRetryableE2EESendErr(parentCtx context.Context, err error) bool {
 	}
 	if errors.Is(err, whatsmeow.ErrMessageTimedOut) ||
 		errors.Is(err, whatsmeow.ErrNotConnected) ||
-		errors.Is(err, whatsmeow.ErrIQTimedOut) ||
-		strings.Contains(err.Error(), "timed out waiting for message send response") {
+		errors.Is(err, whatsmeow.ErrIQTimedOut) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "timed out waiting for message send response") ||
+		strings.Contains(msg, "websocket not connected") ||
+		strings.Contains(msg, "not connected") ||
+		strings.Contains(msg, "use of closed network connection") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "eof") {
 		return true
 	}
 	if errors.Is(err, context.DeadlineExceeded) && (parentCtx == nil || parentCtx.Err() == nil) {
@@ -2247,16 +2256,26 @@ func (m *Manager) waitForE2EE(ctx context.Context, timeout time.Duration) (*what
 		m.mu.RLock()
 		e2ee := m.e2eeCli
 		ready := m.e2eeConnected
+		status := m.e2eeStatus
 		loggedIn := m.loggedIn
 		cli := m.cli
 		m.mu.RUnlock()
 
-		if e2ee != nil && ready {
+		if e2ee != nil && ready && e2ee.IsConnected() {
 			return e2ee, nil
 		}
-		if loggedIn && cli != nil && e2ee == nil && !triggeredConnect {
-			triggeredConnect = true
-			go m.connectE2EE()
+		if loggedIn && cli != nil && !triggeredConnect {
+			if e2ee == nil {
+				triggeredConnect = true
+				go m.connectE2EE()
+			} else if !e2ee.IsConnected() &&
+				status != "connecting" &&
+				status != "reconnecting" &&
+				status != "registering" &&
+				status != "re-registering" {
+				triggeredConnect = true
+				go m.ReconnectE2EE()
+			}
 		}
 
 		select {
@@ -2294,7 +2313,7 @@ func (m *Manager) sendFBMessageWithRetry(
 		Msg("E2EE send timed out or disconnected, reconnecting and retrying once")
 	m.ReconnectE2EE()
 
-	e2ee2, waitErr := m.waitForE2EE(ctx, 8*time.Second)
+	e2ee2, waitErr := m.waitForE2EE(ctx, 12*time.Second)
 	if waitErr != nil {
 		return whatsmeow.SendResponse{}, sendErr
 	}

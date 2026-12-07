@@ -1009,6 +1009,12 @@ func TestIsRetryableE2EESendErr(t *testing.T) {
 	if !isRetryableE2EESendErr(liveCtx, context.DeadlineExceeded) {
 		t.Fatal("expected attempt DeadlineExceeded with live parent ctx to be retryable")
 	}
+	if !isRetryableE2EESendErr(liveCtx, errors.New("failed to send message node: websocket not connected")) {
+		t.Fatal("expected websocket not connected error to be retryable")
+	}
+	if !isRetryableE2EESendErr(liveCtx, errors.New("write tcp: broken pipe")) {
+		t.Fatal("expected broken pipe error to be retryable")
+	}
 
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
