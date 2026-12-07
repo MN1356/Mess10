@@ -108,7 +108,48 @@ func (r *sframeKeyRing) getEntry(kid uint64) (*sframeKeyEntry, error) {
 
 // DecryptFrame verifies and decrypts a Meta SFrame media frame (trailer format + AES-128-GCM-64).
 func (r *sframeKeyRing) DecryptFrame(pkt []byte) ([]byte, uint64, uint64, error) {
-	kid, ctr, tlen, err := parseSFrameTrailer(pkt)
+	return r.DecryptFrameWithOptions(pkt, 0, false, false)
+}
+
+// unescapeH264RBSP removes H.264 NAL emulation-prevention bytes (0x00 0x00 0x03 -> 0x00 0x00).
+func unescapeH264RBSP(in []byte) []byte {
+	var out []byte
+	zeros := 0
+	for i, b := range in {
+		if b == 0x03 && zeros >= 2 {
+			if out == nil {
+				out = make([]byte, i, len(in)-1)
+				copy(out, in[:i])
+			}
+			zeros = 0
+			continue
+		}
+		if out != nil {
+			out = append(out, b)
+		}
+		if b == 0x00 {
+			zeros++
+		} else {
+			zeros = 0
+		}
+	}
+	if out == nil {
+		return in
+	}
+	return out
+}
+
+// DecryptFrameWithOptions verifies and decrypts a Meta SFrame media frame with optional unencrypted H.264 prefix and RBSP unescaping.
+func (r *sframeKeyRing) DecryptFrameWithOptions(pkt []byte, prefixLen int, aadWithPrefix bool, unescapeRBSP bool) ([]byte, uint64, uint64, error) {
+	if prefixLen < 0 || prefixLen >= len(pkt) {
+		return nil, 0, 0, errors.New("sframe invalid prefix length")
+	}
+	prefix := pkt[:prefixLen]
+	body := pkt[prefixLen:]
+	if unescapeRBSP {
+		body = unescapeH264RBSP(body)
+	}
+	kid, ctr, tlen, err := parseSFrameTrailer(body)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -116,16 +157,23 @@ func (r *sframeKeyRing) DecryptFrame(pkt []byte) ([]byte, uint64, uint64, error)
 	if err != nil {
 		return nil, kid, ctr, err
 	}
-	ctAndTag := pkt[:len(pkt)-tlen]
+	ctAndTag := body[:len(body)-tlen]
 	if len(ctAndTag) < sframeTagLen {
 		return nil, kid, ctr, errors.New("sframe frame shorter than tag")
 	}
 	ct := ctAndTag[:len(ctAndTag)-sframeTagLen]
 	tag := ctAndTag[len(ctAndTag)-sframeTagLen:]
-	trailer := pkt[len(pkt)-tlen:]
+	trailer := body[len(body)-tlen:]
+
+	aad := trailer
+	if aadWithPrefix && prefixLen > 0 {
+		aad = make([]byte, prefixLen+len(trailer))
+		copy(aad, prefix)
+		copy(aad[prefixLen:], trailer)
+	}
 
 	nonce := sframeNonce(entry.salt, ctr)
-	expected := gcmTag(entry.blk, nonce[:], trailer, ct)
+	expected := gcmTag(entry.blk, nonce[:], aad, ct)
 	if subtle.ConstantTimeCompare(expected[:sframeTagLen], tag) != 1 {
 		return nil, kid, ctr, errors.New("sframe authentication failed")
 	}
@@ -133,9 +181,10 @@ func (r *sframeKeyRing) DecryptFrame(pkt []byte) ([]byte, uint64, uint64, error)
 	var ctrBlk [16]byte
 	copy(ctrBlk[:sframeSaltLen], nonce[:])
 	binary.BigEndian.PutUint32(ctrBlk[sframeSaltLen:], 2)
-	pt := make([]byte, len(ct))
-	cipher.NewCTR(entry.blk, ctrBlk[:]).XORKeyStream(pt, ct)
-	return pt, kid, ctr, nil
+	out := make([]byte, prefixLen+len(ct))
+	copy(out, prefix)
+	cipher.NewCTR(entry.blk, ctrBlk[:]).XORKeyStream(out[prefixLen:], ct)
+	return out, kid, ctr, nil
 }
 
 // EncryptFrame seals a plaintext media frame with Meta SFrame (AES-128-GCM-64 + trailing varint footer).

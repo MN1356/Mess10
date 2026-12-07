@@ -395,7 +395,7 @@ func (m *Manager) resolveCallerNameLocked(cid int64) string {
 
 func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 	callType := "voice"
-	if msg.Ring.RingType == 1 {
+	if msg.Ring.RingType == 1 || msg.Ring.RingType == 3 {
 		callType = "video"
 	}
 

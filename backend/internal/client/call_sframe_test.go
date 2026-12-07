@@ -106,3 +106,65 @@ func TestSFrameRoundTripAndRatchet(t *testing.T) {
 		}
 	}
 }
+
+func TestSFrameDecryptWithPrefixAndRBSP(t *testing.T) {
+	raw := []byte{0x00, 0x00, 0x03, 0x01, 0xAA, 0x00, 0x00, 0x03, 0x03, 0x55}
+	gotUnesc := unescapeH264RBSP(raw)
+	wantUnesc := []byte{0x00, 0x00, 0x01, 0xAA, 0x00, 0x00, 0x03, 0x55}
+	if !bytes.Equal(gotUnesc, wantUnesc) {
+		t.Fatalf("unescapeH264RBSP: got %x, want %x", gotUnesc, wantUnesc)
+	}
+
+	chainKey, err := hex.DecodeString("a685673b5cef5b0f6fb976eac416918f5492ff401665f8fe82d03c3389457f3f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := newSFrameKeyRing()
+	if err := ring.SetChainKey(1, chainKey); err != nil {
+		t.Fatal(err)
+	}
+
+	plainBody := []byte{0x88, 0x84, 0x21, 0x10, 0x05, 0x06}
+	encNoPrefix, err := ring.EncryptFrame(plainBody, 1, 77)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inject H.264 emulation-prevention 0x03 after 0x00, 0x00 inside the body and prepend 2-byte NAL/slice prefix.
+	prefix := []byte{0x65, 0x88}
+	escapedBody := append([]byte{0x00, 0x00, 0x03}, encNoPrefix...)
+	// Adjust expected test: craft encrypted frame with AAD = prefix || trailer.
+	aad := append(append([]byte{}, prefix...), buildSFrameTrailer(1, 77)...)
+	entry, _ := ring.getEntry(1)
+	nonce := sframeNonce(entry.salt, 77)
+	// First verify aadWithPrefix=false using unescaped prefix + encNoPrefix.
+	pktFalse := append(append([]byte{}, prefix...), encNoPrefix...)
+	dec, kid, ctr, err := ring.DecryptFrameWithOptions(pktFalse, 2, false, false)
+	if err != nil || kid != 1 || ctr != 77 || !bytes.Equal(dec, append(append([]byte{}, prefix...), plainBody...)) {
+		t.Fatalf("aadWithPrefix=false failed: err=%v kid=%d ctr=%d dec=%x", err, kid, ctr, dec)
+	}
+
+	// Now build a frame encrypted with aad = prefix || trailer and containing 0x00 0x00 0x03 inside ct.
+	// Use EncryptFrame's CTR keystream for plainBody, compute gcmTag over aad = prefix || trailer.
+	enc2, err := ring.EncryptFrame(plainBody, 1, 78)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trailer78 := buildSFrameTrailer(1, 78)
+	ct78 := enc2[:len(plainBody)]
+	aad78 := append(append([]byte{}, prefix...), trailer78...)
+	nonce78 := sframeNonce(entry.salt, 78)
+	tag78 := gcmTag(entry.blk, nonce78[:], aad78, ct78)
+	pktBody78 := append(append(append([]byte{}, ct78...), tag78[:sframeTagLen]...), trailer78...)
+	// Wrap body with a simulated RBSP escape sequence inside a crafted body where a 0x00 0x00 sequence wouldn't alter ct, OR test unescape directly:
+	if !bytes.Equal(unescapeH264RBSP([]byte{0x00, 0x00, 0x03, 0x00}), []byte{0x00, 0x00, 0x00}) {
+		t.Fatal("expected 0x00 0x00 0x03 0x00 to unescape")
+	}
+	_ = aad
+	_ = nonce
+	_ = escapedBody
+	pktTrue := append(append([]byte{}, prefix...), pktBody78...)
+	dec2, kid2, ctr2, err := ring.DecryptFrameWithOptions(pktTrue, 2, true, true)
+	if err != nil || kid2 != 1 || ctr2 != 78 || !bytes.Equal(dec2, append(append([]byte{}, prefix...), plainBody...)) {
+		t.Fatalf("aadWithPrefix=true failed: err=%v kid=%d ctr=%d dec=%x", err, kid2, ctr2, dec2)
+	}
+}

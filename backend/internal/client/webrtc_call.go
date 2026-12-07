@@ -1260,6 +1260,25 @@ func (m *Manager) probeVideoTrack(track *webrtc.TrackRemote, pc *webrtc.PeerConn
 	const maxFrameBuf = 256 * 1024
 	const maxFramePkts = 128
 
+	type videoSFrameMode struct {
+		prefixLen     int
+		rbspUnescaped bool
+		aadWithPrefix bool
+	}
+	sframeProbeModes := []videoSFrameMode{
+		{1, true, true},
+		{1, true, false},
+		{1, false, true},
+		{1, false, false},
+		{2, true, true},
+		{2, true, false},
+		{2, false, true},
+		{2, false, false},
+		{0, true, false},
+		{0, false, false},
+	}
+	var matchedMode *videoSFrameMode
+
 	var pktCount uint64
 	var frameCount uint64
 	var curTS uint32
@@ -1319,45 +1338,55 @@ func (m *Manager) probeVideoTrack(track *webrtc.TrackRemote, pc *webrtc.PeerConn
 		}
 
 		frameCount++
-		if sframe != nil && len(framePkts) > 0 && (frameCount <= 5 || frameCount%50 == 0) {
-			rawConcat := bytes.Join(framePkts, nil)
-			if plain, kid, ctr, decErr := sframe.DecryptFrame(rawConcat); decErr == nil {
+		if sframe != nil && len(framePkts) > 0 && (frameCount <= 10 || frameCount%50 == 0) {
+			inputBytes := bytes.Join(framePkts, nil)
+			inputMode := "raw_concat"
+			if fua, ok := reassembleH264FUA(framePkts); ok {
+				inputBytes = fua
+				inputMode = "fua"
+			}
+			var decOK bool
+			tryMode := func(mode videoSFrameMode) bool {
+				plain, kid, ctr, decErr := sframe.DecryptFrameWithOptions(inputBytes, mode.prefixLen, mode.aadWithPrefix, mode.rbspUnescaped)
+				if decErr != nil {
+					return false
+				}
 				m.logger.Info().
 					Uint64("frame", frameCount).
-					Str("mode", "raw_concat").
+					Str("mode", inputMode).
 					Int("pkts", len(framePkts)).
+					Int("prefix_len", mode.prefixLen).
+					Bool("rbsp_unescaped", mode.rbspUnescaped).
+					Bool("aad_with_prefix", mode.aadWithPrefix).
 					Uint64("kid", kid).
 					Uint64("ctr", ctr).
 					Int("plain_len", len(plain)).
 					Str("plain_hex", sliceHex(plain, 24, false)).
 					Msg("WebRTC video frame SFrame OK")
-			} else if fua, ok := reassembleH264FUA(framePkts); ok {
-				if plain2, kid2, ctr2, decErr2 := sframe.DecryptFrame(fua); decErr2 == nil {
-					m.logger.Info().
-						Uint64("frame", frameCount).
-						Str("mode", "fua").
-						Int("pkts", len(framePkts)).
-						Uint64("kid", kid2).
-						Uint64("ctr", ctr2).
-						Int("plain_len", len(plain2)).
-						Str("plain_hex", sliceHex(plain2, 24, false)).
-						Msg("WebRTC video frame SFrame OK")
-				} else {
-					m.logger.Debug().
-						Uint64("frame", frameCount).
-						Int("pkts", len(framePkts)).
-						Int("raw_len", len(rawConcat)).
-						Err(decErr).
-						AnErr("fua_err", decErr2).
-						Msg("WebRTC video frame SFrame decrypt failed")
+				return true
+			}
+			if matchedMode != nil {
+				decOK = tryMode(*matchedMode)
+			}
+			if !decOK {
+				for _, mode := range sframeProbeModes {
+					if tryMode(mode) {
+						modeCopy := mode
+						matchedMode = &modeCopy
+						decOK = true
+						break
+					}
 				}
-			} else {
-				m.logger.Debug().
+			}
+			if !decOK && frameCount <= 3 {
+				m.logger.Info().
 					Uint64("frame", frameCount).
+					Str("mode", inputMode).
 					Int("pkts", len(framePkts)).
-					Int("raw_len", len(rawConcat)).
-					Err(decErr).
-					Msg("WebRTC video frame SFrame decrypt failed")
+					Int("fua_len", len(inputBytes)).
+					Str("fua_prefix", sliceHex(inputBytes, 16, false)).
+					Str("fua_suffix", sliceHex(inputBytes, 16, true)).
+					Msg("WebRTC video frame SFrame probe miss")
 			}
 		}
 		framePkts = nil

@@ -256,7 +256,7 @@ bool openCaptureAndPlayback(
             return false;
         }
     }
-    if (!openPcmDevice(false, speaker, kOpusRate, 7, playPcm, playAm, playRate, playVoices, playFrag)) {
+    if (!openPcmDevice(false, speaker, kOpusRate, 12, playPcm, playAm, playRate, playVoices, playFrag)) {
         closePcm(capPcm, capAm, true);
         return false;
     }
@@ -798,6 +798,7 @@ void CallAudioPlayer::run()
         unsigned char opusOut[512];
         QByteArray pcmAcc;
         QByteArray hwPlayPending;
+        int rxFrameBytes = kFrameBytes;
 
         float hpfPrevX = 0.0f;
         float hpfPrevY = 0.0f;
@@ -828,6 +829,7 @@ void CallAudioPlayer::run()
                 capAcc.clear();
                 pcmAcc.clear();
                 hwPlayPending.clear();
+                rxFrameBytes = kFrameBytes;
                 {
                     QMutexLocker rxLock(&m_rxMu);
                     m_rxQueue.clear();
@@ -861,9 +863,9 @@ void CallAudioPlayer::run()
 
             const int playScaleNum = qMax(1, playRate * playVoices);
             const int frag16k = qMax(64, static_cast<int>((static_cast<qint64>(playFrag) * kOpusRate) / playScaleNum));
-            const int primeHw = qMax(kFrameBytes * 2, frag16k * 2);
-            const int targetHw = qMax(kFrameBytes * 3, frag16k * 3);
-            const int maxHwQueued16k = qMax(kFrameBytes * 4, frag16k * 4);
+            const int primeHw = qMax(qMax(kFrameBytes * 2, frag16k * 2), rxFrameBytes * 2);
+            const int targetHw = qMax(qMax(kFrameBytes * 3, frag16k * 3), rxFrameBytes * 3);
+            const int maxHwQueued16k = qMax(qMax(kFrameBytes * 4, frag16k * 4), rxFrameBytes * 4);
             const int maxWrite = qMax(2048, maxHwQueued16k);
 
             // 1. Check live playback DAC queue before capture so AEC tracks hardware clock
@@ -1084,6 +1086,10 @@ void CallAudioPlayer::run()
                 if (samples <= 0) {
                     continue;
                 }
+                int decodedBytes = samples * static_cast<int>(sizeof(opus_int16));
+                if (decodedBytes > rxFrameBytes && decodedBytes <= kFrameBytes * 6) {
+                    rxFrameBytes = decodedBytes;
+                }
                 floorPadRun = 0;
                 int peakAbs = 0;
                 for (int i = 0; i < samples; ++i) {
@@ -1108,13 +1114,13 @@ void CallAudioPlayer::run()
                 }
                 decodedThisTick++;
             }
-            if (pcmAcc.size() > targetHw + kFrameBytes * 12) {
+            if (pcmAcc.size() > targetHw + qMax(kFrameBytes * 12, rxFrameBytes * 4)) {
                 pcmDropCount++;
                 pcmAcc = pcmAcc.right(targetHw);
             }
 
             // 4. Anti-underrun safety floor: prevent SND_PCM_STOP_ROLLOVER DMA ring from looping stale audio
-            if (playRunning && hwLeadMs < 25 && pcmAcc.size() < frag16k) {
+            if (playRunning && hwLeadMs < 18 && pcmAcc.size() < frag16k) {
                 QByteArray padBytes(frag16k, 0);
                 opus_int16 *padPtr = reinterpret_cast<opus_int16 *>(padBytes.data());
                 int padSamples = frag16k / static_cast<int>(sizeof(opus_int16));
