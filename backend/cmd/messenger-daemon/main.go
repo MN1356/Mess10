@@ -85,34 +85,80 @@ func main() {
 	mgr.Close()
 }
 
+func readValidAPIToken(tokenPath string) string {
+	raw, err := os.ReadFile(tokenPath)
+	if err != nil {
+		return ""
+	}
+	tok := strings.TrimSpace(string(raw))
+	if len(tok) < 32 {
+		return ""
+	}
+	_ = os.Chmod(tokenPath, 0o600)
+	return tok
+}
+
 func loadOrCreateAPIToken(dataDir string) (string, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return "", fmt.Errorf("mkdir data dir: %w", err)
 	}
 	tokenPath := filepath.Join(dataDir, "api.token")
-	if raw, err := os.ReadFile(tokenPath); err == nil {
-		tok := strings.TrimSpace(string(raw))
-		if len(tok) >= 32 {
-			_ = os.Chmod(tokenPath, 0o600)
-			return tok, nil
-		}
+	if tok := readValidAPIToken(tokenPath); tok != "" {
+		return tok, nil
 	}
+
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", fmt.Errorf("generate api token: %w", err)
 	}
 	tok := hex.EncodeToString(buf)
-	tmp := tokenPath + ".tmp"
-	if err := os.WriteFile(tmp, []byte(tok+"\n"), 0o600); err != nil {
-		return "", fmt.Errorf("write temp token: %w", err)
+
+	f, err := os.OpenFile(tokenPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		_, writeErr := f.Write([]byte(tok + "\n"))
+		chmodErr := f.Chmod(0o600)
+		closeErr := f.Close()
+		if writeErr != nil {
+			_ = os.Remove(tokenPath)
+			return "", fmt.Errorf("write token: %w", writeErr)
+		}
+		if chmodErr != nil {
+			_ = os.Remove(tokenPath)
+			return "", fmt.Errorf("chmod token: %w", chmodErr)
+		}
+		if closeErr != nil {
+			_ = os.Remove(tokenPath)
+			return "", fmt.Errorf("close token: %w", closeErr)
+		}
+		return tok, nil
 	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return "", fmt.Errorf("chmod temp token: %w", err)
+	if errors.Is(err, os.ErrExist) {
+		for i := 0; i < 15; i++ {
+			if existing := readValidAPIToken(tokenPath); existing != "" {
+				return existing, nil
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		tmpFile, tmpErr := os.CreateTemp(dataDir, "api.token.*.tmp")
+		if tmpErr != nil {
+			return "", fmt.Errorf("create temp token: %w", tmpErr)
+		}
+		tmpName := tmpFile.Name()
+		_, wErr := tmpFile.Write([]byte(tok + "\n"))
+		chErr := tmpFile.Chmod(0o600)
+		clErr := tmpFile.Close()
+		if wErr != nil || chErr != nil || clErr != nil {
+			_ = os.Remove(tmpName)
+			return "", fmt.Errorf("write temp token: %v %v %v", wErr, chErr, clErr)
+		}
+		if renErr := os.Rename(tmpName, tokenPath); renErr != nil {
+			_ = os.Remove(tmpName)
+			if existing := readValidAPIToken(tokenPath); existing != "" {
+				return existing, nil
+			}
+			return "", fmt.Errorf("rename token: %w", renErr)
+		}
+		return tok, nil
 	}
-	if err := os.Rename(tmp, tokenPath); err != nil {
-		_ = os.Remove(tmp)
-		return "", fmt.Errorf("rename token: %w", err)
-	}
-	return tok, nil
+	return "", fmt.Errorf("open token: %w", err)
 }
