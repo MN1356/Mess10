@@ -2295,6 +2295,29 @@ void Backend::rebuildMessagesModel()
             rows.append(hdr);
         }
     }
+    int oldSize = m_messagesModel->size();
+    int newSize = rows.size();
+    QString oldFirstId = (oldSize > 0) ? m_messagesModel->value(0).toMap().value("id").toString() : QString();
+    QString newFirstId = (newSize > 0) ? rows.at(0).toMap().value("id").toString() : QString();
+
+    // Update in place when the newest row is unchanged so BottomToTop ListView keeps its scroll offset on older-message loads.
+    if (oldSize > 0 && newSize > 0 && !oldFirstId.isEmpty() && oldFirstId == newFirstId) {
+        int common = qMin(oldSize, newSize);
+        for (int i = 0; i < common; ++i) {
+            if (m_messagesModel->value(i).toMap() != rows.at(i).toMap()) {
+                m_messagesModel->replace(i, rows.at(i));
+            }
+        }
+        if (newSize > oldSize) {
+            m_messagesModel->append(rows.mid(oldSize));
+        } else if (newSize < oldSize) {
+            for (int i = oldSize - 1; i >= newSize; --i) {
+                m_messagesModel->removeAt(i);
+            }
+        }
+        return;
+    }
+
     m_messagesModel->clear();
     m_messagesModel->append(rows);
 }
