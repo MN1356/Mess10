@@ -459,6 +459,7 @@ func (m *Manager) handleRPRingRequest(msg *RTCMessage) {
 		Str("caller_id", msg.Ring.CallerID).
 		Str("caller_name", callerName).
 		Str("call_type", callType).
+		Int32("ring_type", msg.Ring.RingType).
 		Str("conference", msg.Header.ConferenceName).
 		Int32("e2ee_mode", msg.Ring.E2eeMode).
 		Bool("e2ee_required", msg.Ring.E2eeRequired)

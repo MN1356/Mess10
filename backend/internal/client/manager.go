@@ -2504,6 +2504,28 @@ func (m *Manager) handleWAEvent(rawEvt any) {
 		if callEvt, ok := rawEvt.(*events.FBCallEvent); ok {
 			m.logWACallEvent(rawEvt)
 			m.ingestWACallEvent(callEvt)
+			if strings.EqualFold(strings.TrimSpace(callEvt.EventType), "started") &&
+				strings.Contains(strings.ToLower(callEvt.CallType), "video") &&
+				callEvt.ServerInfoData != "" {
+				var upgradedConf string
+				m.mu.Lock()
+				if m.activeCall != nil && m.activeCall.info.ServerInfoData == callEvt.ServerInfoData && m.activeCall.info.CallType != "video" {
+					m.activeCall.info.CallType = "video"
+					upgradedConf = m.activeCall.info.ConferenceName
+					updatedEvt := m.activeCall.info
+					m.pushEventLocked(Event{
+						Type: "call",
+						Call: &updatedEvt,
+					})
+				}
+				m.mu.Unlock()
+				if upgradedConf != "" {
+					m.logger.Info().
+						Str("conference", upgradedConf).
+						Str("server_info_data", callEvt.ServerInfoData).
+						Msg("Upgraded active call to video from FBCallEvent")
+				}
+			}
 			return
 		}
 		if m.logWACallEvent(rawEvt) {

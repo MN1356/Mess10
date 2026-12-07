@@ -1021,3 +1021,42 @@ func TestIsRetryableE2EESendErr(t *testing.T) {
 		t.Fatal("expected generic error NOT to be retryable")
 	}
 }
+
+func TestFBCallEventUpgradesActiveCallToVideo(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.activeCall = &activeCallState{
+		info: CallEvent{
+			State:          "ringing",
+			Direction:      "incoming",
+			CallType:       "voice",
+			CallerID:       "61597081772970",
+			ConferenceName: "ROOM:123",
+			ServerInfoData: "SRV-INFO-1",
+		},
+	}
+	mgr.mu.Unlock()
+
+	mgr.handleWAEvent(&events.FBCallEvent{
+		EventType:      "started",
+		CallType:       "video",
+		ServerInfoData: "SRV-INFO-1",
+	})
+
+	mgr.mu.RLock()
+	gotType := mgr.activeCall.info.CallType
+	var evts []Event
+	for _, e := range mgr.events {
+		if e.Type == "call" && e.Call != nil {
+			evts = append(evts, e)
+		}
+	}
+	mgr.mu.RUnlock()
+
+	if gotType != "video" {
+		t.Fatalf("expected activeCall CallType to upgrade to video, got %q", gotType)
+	}
+	if len(evts) != 1 || evts[0].Call.CallType != "video" || evts[0].Call.ConferenceName != "ROOM:123" {
+		t.Fatalf("expected single video call event, got %+v", evts)
+	}
+}
