@@ -23,7 +23,7 @@ static const char *HUB_SERVICE_URL   = "com.NhatLee.MessengerX.hub";
 static const char *HUB_INVOKE_TARGET = "com.NhatLee.MessengerX";
 static const char *HUB_MIME_TYPE     = "application/vnd.messengerx.hub.chat";
 static const long long HUB_CATEGORY_ID = 1;
-static const int HUB_SCHEMA_VERSION  = 3;
+static const int HUB_SCHEMA_VERSION  = 4;
 
 static const unsigned int HUB_CONTEXT_STATE_READ   = 0x01;
 static const unsigned int HUB_CONTEXT_STATE_UNREAD = 0x02;
@@ -120,23 +120,6 @@ bool HubIntegration::isReady() const
     return m_ready;
 }
 
-static void cleanupLegacyHubAccount()
-{
-    uds_context_t h = 0;
-    int initRc = uds_init(&h, false);
-    if (initRc != UDS_SUCCESS || !h) {
-        qWarning() << "[Hub] legacy cleanup uds_init rc=" << initRc;
-        return;
-    }
-    int regRc = uds_register_client(h, "io.github.nhatu3rn.messengerbb10.hub", "", "");
-    int rmRc = -1;
-    if (regRc == UDS_SUCCESS) {
-        rmRc = uds_account_removed(h, 525252001LL);
-    }
-    uds_close(&h);
-    qDebug() << "[Hub] legacy cleanup regRc=" << regRc << "rmRc=" << rmRc;
-}
-
 bool HubIntegration::init()
 {
     if (m_ready) {
@@ -149,15 +132,6 @@ bool HubIntegration::init()
     m_initAttempted = true;
     m_lastInitAttemptMs = nowMs;
     dropConnection();
-
-    {
-        QSettings settings("Nhatu3rn", "Messenger10");
-        if (!settings.value("hubLegacyCleaned", false).toBool()) {
-            cleanupLegacyHubAccount();
-            settings.setValue("hubLegacyCleaned", true);
-            settings.sync();
-        }
-    }
 
     uds_context_t handle = 0;
     int rc = uds_init(&handle, false);
@@ -178,10 +152,15 @@ bool HubIntegration::init()
     const int regStatus = uds_get_service_status(m_udsHandle);
     QSettings settings("Nhatu3rn", "Messenger10");
     settings.sync();
-    if (regStatus == UDS_REGISTRATION_EXISTS && settings.value("hubSchemaVer", 0).toInt() == HUB_SCHEMA_VERSION) {
+    const int prevSchema = settings.value("hubSchemaVer", 0).toInt();
+    if (regStatus == UDS_REGISTRATION_EXISTS && prevSchema == HUB_SCHEMA_VERSION) {
         m_ready = true;
         qDebug() << "[Hub] reusing existing UDS account" << ACCOUNT_ID;
         return true;
+    }
+    if (prevSchema > 0 && prevSchema < HUB_SCHEMA_VERSION) {
+        const int oldRmRc = uds_account_removed(m_udsHandle, 525252001LL);
+        qDebug() << "[Hub] removed old account 525252001 rc=" << oldRmRc;
     }
 
     uds_account_data_t *account = uds_account_data_create();

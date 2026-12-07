@@ -63,7 +63,7 @@ private:
     bool m_initAttempted;
     qint64 m_lastInitAttemptMs;
 
-    static const long long ACCOUNT_ID = 525252001LL;
+    static const long long ACCOUNT_ID = 525252002LL;
 };
 
 #endif
