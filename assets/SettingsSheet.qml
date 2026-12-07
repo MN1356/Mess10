@@ -64,6 +64,51 @@ Sheet {
                                 value: "vi"
                                 selected: backend.language == "vi"
                             }
+                            Option {
+                                text: "Espa\u00F1ol"
+                                value: "es"
+                                selected: backend.language == "es"
+                            }
+                            Option {
+                                text: "Fran\u00E7ais"
+                                value: "fr"
+                                selected: backend.language == "fr"
+                            }
+                            Option {
+                                text: "Deutsch"
+                                value: "de"
+                                selected: backend.language == "de"
+                            }
+                            Option {
+                                text: "Portugu\u00EAs"
+                                value: "pt"
+                                selected: backend.language == "pt"
+                            }
+                            Option {
+                                text: "Bahasa Indonesia"
+                                value: "id"
+                                selected: backend.language == "id"
+                            }
+                            Option {
+                                text: "\u0420\u0443\u0441\u0441\u043A\u0438\u0439"
+                                value: "ru"
+                                selected: backend.language == "ru"
+                            }
+                            Option {
+                                text: "\u7B80\u4F53\u4E2D\u6587"
+                                value: "zh"
+                                selected: backend.language == "zh"
+                            }
+                            Option {
+                                text: "\u65E5\u672C\u8A9E"
+                                value: "ja"
+                                selected: backend.language == "ja"
+                            }
+                            Option {
+                                text: "\uD55C\uAD6D\uC5B4"
+                                value: "ko"
+                                selected: backend.language == "ko"
+                            }
                             onSelectedValueChanged: {
                                 if (selectedValue && selectedValue != backend.language) {
                                     backend.setLanguage(selectedValue);

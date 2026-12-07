@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVariantMap>
 
+QString normalizeLanguageCode(const QString &raw);
 QVariantMap buildI18nMap(const QString &lang);
 
 #endif

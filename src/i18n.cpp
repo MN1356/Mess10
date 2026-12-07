@@ -1,196 +1,674 @@
 #include "i18n.h"
 
-QVariantMap buildI18nMap(const QString &lang)
-{
-    const bool vi = (lang == "vi");
-    QVariantMap m;
+namespace {
 
+struct LangEntry {
+    const char *key;
+    const char *en;
+    const char *vi;
+    const char *es;
+    const char *fr;
+    const char *de;
+    const char *pt;
+    const char *id;
+    const char *ru;
+    const char *zh;
+    const char *ja;
+    const char *ko;
+};
+
+const LangEntry kEntries[] = {
     // Common
-    m.insert("close", vi ? QString::fromUtf8("Đóng") : "Close");
-    m.insert("cancel", vi ? QString::fromUtf8("Hủy") : "Cancel");
-    m.insert("save", vi ? QString::fromUtf8("Lưu") : "Save");
-    m.insert("copy", vi ? QString::fromUtf8("Sao chép") : "Copy");
-    m.insert("refresh", vi ? QString::fromUtf8("Làm mới") : "Refresh");
-    m.insert("deleteLabel", vi ? QString::fromUtf8("Xóa") : "Delete");
-    m.insert("search", vi ? QString::fromUtf8("Tìm kiếm") : "Search");
-    m.insert("done", vi ? QString::fromUtf8("Xong") : "Done");
-    m.insert("retry", vi ? QString::fromUtf8("Thử lại") : "Retry");
-    m.insert("ok", "OK");
-    m.insert("back", vi ? QString::fromUtf8("Quay lại") : "Back");
-    m.insert("open", vi ? QString::fromUtf8("Mở") : "Open");
+    {"close",
+     "Close", "Đóng", "Cerrar", "Fermer", "Schließen", "Fechar",
+     "Tutup", "Закрыть", "关闭", "閉じる", "닫기"},
+    {"cancel",
+     "Cancel", "Hủy", "Cancelar", "Annuler", "Abbrechen", "Cancelar",
+     "Batal", "Отмена", "取消", "キャンセル", "취소"},
+    {"save",
+     "Save", "Lưu", "Guardar", "Enregistrer", "Speichern", "Salvar",
+     "Simpan", "Сохранить", "保存", "保存", "저장"},
+    {"copy",
+     "Copy", "Sao chép", "Copiar", "Copier", "Kopieren", "Copiar",
+     "Salin", "Копировать", "复制", "コピー", "복사"},
+    {"refresh",
+     "Refresh", "Làm mới", "Actualizar", "Actualiser", "Aktualisieren", "Atualizar",
+     "Segarkan", "Обновить", "刷新", "更新", "새로 고침"},
+    {"deleteLabel",
+     "Delete", "Xóa", "Eliminar", "Supprimer", "Löschen", "Excluir",
+     "Hapus", "Удалить", "删除", "削除", "삭제"},
+    {"search",
+     "Search", "Tìm kiếm", "Buscar", "Rechercher", "Suchen", "Pesquisar",
+     "Cari", "Поиск", "搜索", "検索", "검색"},
+    {"done",
+     "Done", "Xong", "Listo", "Terminé", "Fertig", "Concluído",
+     "Selesai", "Готово", "完成", "完了", "완료"},
+    {"retry",
+     "Retry", "Thử lại", "Reintentar", "Réessayer", "Erneut", "Tentar de novo",
+     "Coba lagi", "Повтор", "重试", "再試行", "다시 시도"},
+    {"ok",
+     "OK", "OK", "OK", "OK", "OK", "OK",
+     "OK", "OK", "确定", "OK", "확인"},
+    {"back",
+     "Back", "Quay lại", "Atrás", "Retour", "Zurück", "Voltar",
+     "Kembali", "Назад", "返回", "戻る", "뒤로"},
+    {"open",
+     "Open", "Mở", "Abrir", "Ouvrir", "Öffnen", "Abrir",
+     "Buka", "Открыть", "打开", "開く", "열기"},
 
     // Main / Conversations
-    m.insert("chats", vi ? QString::fromUtf8("Đoạn chat") : "Chats");
-    m.insert("info", vi ? QString::fromUtf8("Thông tin") : "Info");
-    m.insert("logs", vi ? QString::fromUtf8("Nhật ký") : "Logs");
-    m.insert("settings", vi ? QString::fromUtf8("Cài đặt") : "Settings");
-    m.insert("searchHint", vi ? QString::fromUtf8("Tìm cuộc trò chuyện...") : "Search conversations...");
-    m.insert("loadMore", vi ? QString::fromUtf8("Tải thêm") : "Load more");
-    m.insert("signIn", vi ? QString::fromUtf8("Đăng nhập") : "Sign in");
-    m.insert("signInCookies", vi ? QString::fromUtf8("Đăng nhập bằng Cookies") : "Sign in with Cookies");
-    m.insert("welcomeDesc", vi ? QString::fromUtf8("Đăng nhập bằng tài khoản Facebook hoặc cookies để đồng bộ tin nhắn, ảnh và cuộc gọi thoại.")
-                               : "Sign in with your Facebook account or cookies to sync chats, media, and voice calls.");
-    m.insert("notSignedIn", vi ? QString::fromUtf8("Chưa đăng nhập") : "Not signed in");
-    m.insert("connected", vi ? QString::fromUtf8("Đã kết nối") : "Connected");
-    m.insert("offline", vi ? QString::fromUtf8("Ngoại tuyến") : "Offline");
-    m.insert("active", vi ? QString::fromUtf8("Đang hoạt động") : "Active");
-    m.insert("inactive", vi ? QString::fromUtf8("Chưa kích hoạt") : "Inactive");
-    m.insert("sharePrefix", vi ? QString::fromUtf8("Chia sẻ: ") : "Share: ");
-    m.insert("shareToChat", vi ? QString::fromUtf8("Chạm vào cuộc trò chuyện để gửi") : "Tap a conversation to send");
-    m.insert("e2eeAlreadyUnlocked", vi ? QString::fromUtf8("Lịch sử E2EE đã được mở khóa") : "E2EE history is already unlocked");
-    m.insert("aboutAccountPrefix", vi ? QString::fromUtf8("Messenger 10 cho BlackBerry 10\nTài khoản: ") : "Messenger 10 for BlackBerry 10\nAccount: ");
-    m.insert("aboutStatusPrefix", vi ? QString::fromUtf8("\nTrạng thái: ") : "\nStatus: ");
-    m.insert("aboutE2eePrefix", "\nE2EE: ");
-    m.insert("logoutTitle", vi ? QString::fromUtf8("Đăng xuất") : "Log out");
-    m.insert("logoutBody", vi ? QString::fromUtf8("Đăng xuất khỏi Messenger10? Thông tin đăng nhập lưu trên máy sẽ bị xóa.")
-                              : "Log out of Messenger10? Saved credentials on this device will be cleared.");
+    {"chats",
+     "Chats", "Đoạn chat", "Chats", "Discussions", "Chats", "Conversas",
+     "Obrolan", "Чаты", "聊天", "チャット", "채팅"},
+    {"info",
+     "Info", "Thông tin", "Info", "Infos", "Info", "Info",
+     "Info", "Инфо", "关于", "情報", "정보"},
+    {"logs",
+     "Logs", "Nhật ký", "Registros", "Journaux", "Protokolle", "Registros",
+     "Log", "Журнал", "日志", "ログ", "로그"},
+    {"settings",
+     "Settings", "Cài đặt", "Ajustes", "Paramètres", "Einstellungen", "Configurações",
+     "Pengaturan", "Настройки", "设置", "設定", "설정"},
+    {"searchHint",
+     "Search conversations...", "Tìm cuộc trò chuyện...", "Buscar conversaciones...", "Rechercher...", "Unterhaltungen suchen...", "Pesquisar conversas...",
+     "Cari percakapan...", "Поиск чатов...", "搜索对话...", "会話を検索...", "대화 검색..."},
+    {"loadMore",
+     "Load more", "Tải thêm", "Cargar más", "Charger plus", "Mehr laden", "Carregar mais",
+     "Muat lainnya", "Загрузить ещё", "加载更多", "さらに読み込む", "더 불러오기"},
+    {"signIn",
+     "Sign in", "Đăng nhập", "Iniciar sesión", "Se connecter", "Anmelden", "Entrar",
+     "Masuk", "Войти", "登录", "サインイン", "로그인"},
+    {"signInCookies",
+     "Sign in with Cookies", "Đăng nhập bằng Cookies", "Entrar con Cookies", "Connexion par Cookies", "Mit Cookies anmelden", "Entrar com Cookies",
+     "Masuk dengan Cookies", "Войти через Cookies", "使用 Cookies 登录", "Cookies でログイン", "Cookies로 로그인"},
+    {"welcomeDesc",
+     "Sign in with your Facebook account or cookies to sync chats, media, and voice calls.",
+     "Đăng nhập bằng tài khoản Facebook hoặc cookies để đồng bộ tin nhắn, ảnh và cuộc gọi thoại.",
+     "Inicia sesión con tu cuenta de Facebook o cookies para sincronizar chats, fotos y llamadas.",
+     "Connectez-vous avec Facebook ou des cookies pour synchroniser discussions, médias et appels.",
+     "Melde dich mit Facebook oder Cookies an, um Chats, Medien und Anrufe zu synchronisieren.",
+     "Entre com sua conta do Facebook ou cookies para sincronizar conversas, mídia e chamadas.",
+     "Masuk dengan akun Facebook atau cookies untuk menyinkronkan obrolan, media, dan panggilan.",
+     "Войдите через Facebook или cookies, чтобы синхронизировать чаты, медиа и звонки.",
+     "使用 Facebook 账号或 Cookies 登录以同步聊天、媒体和语音通话。",
+     "Facebook アカウントまたは Cookies でログインしてチャット・メディア・通話を同期します。",
+     "Facebook 계정 또는 Cookies로 로그인해 채팅, 미디어, 음성 통화를 동기화하세요."},
+    {"notSignedIn",
+     "Not signed in", "Chưa đăng nhập", "Sin iniciar sesión", "Non connecté", "Nicht angemeldet", "Não conectado",
+     "Belum masuk", "Не выполнен вход", "未登录", "未ログイン", "로그인되지 않음"},
+    {"connected",
+     "Connected", "Đã kết nối", "Conectado", "Connecté", "Verbunden", "Conectado",
+     "Terhubung", "Подключено", "已连接", "接続済み", "연결됨"},
+    {"offline",
+     "Offline", "Ngoại tuyến", "Sin conexión", "Hors ligne", "Offline", "Offline",
+     "Offline", "Не в сети", "离线", "オフライン", "오프라인"},
+    {"active",
+     "Active", "Đang hoạt động", "Activo", "Actif", "Aktiv", "Ativo",
+     "Aktif", "Активно", "已启用", "有効", "활성"},
+    {"inactive",
+     "Inactive", "Chưa kích hoạt", "Inactivo", "Inactif", "Inaktiv", "Inativo",
+     "Tidak aktif", "Неактивно", "未启用", "無効", "비활성"},
+    {"sharePrefix",
+     "Share: ", "Chia sẻ: ", "Compartir: ", "Partager : ", "Teilen: ", "Compartilhar: ",
+     "Bagikan: ", "Поделиться: ", "分享：", "共有: ", "공유: "},
+    {"shareToChat",
+     "Tap a conversation to send", "Chạm vào cuộc trò chuyện để gửi", "Toca un chat para enviar", "Touchez une discussion pour envoyer", "Tippe auf einen Chat zum Senden", "Toque numa conversa para enviar",
+     "Ketuk obrolan untuk mengirim", "Нажмите на чат для отправки", "点击会话以发送", "チャットをタップして送信", "보낼 대화를 탭하세요"},
+    {"e2eeAlreadyUnlocked",
+     "E2EE history is already unlocked", "Lịch sử E2EE đã được mở khóa", "El historial E2EE ya está desbloqueado", "L'historique E2EE est déjà déverrouillé", "E2EE-Verlauf ist bereits entsperrt", "O histórico E2EE já está desbloqueado",
+     "Riwayat E2EE sudah dibuka", "История E2EE уже разблокирована", "E2EE 历史记录已解锁", "E2EE 履歴はすでに解除済みです", "E2EE 기록이 이미 잠금 해제되었습니다"},
+    {"aboutAccountPrefix",
+     "Messenger 10 for BlackBerry 10\nAccount: ",
+     "Messenger 10 cho BlackBerry 10\nTài khoản: ",
+     "Messenger 10 para BlackBerry 10\nCuenta: ",
+     "Messenger 10 pour BlackBerry 10\nCompte : ",
+     "Messenger 10 für BlackBerry 10\nKonto: ",
+     "Messenger 10 para BlackBerry 10\nConta: ",
+     "Messenger 10 untuk BlackBerry 10\nAkun: ",
+     "Messenger 10 для BlackBerry 10\nАккаунт: ",
+     "Messenger 10 for BlackBerry 10\n账号：",
+     "Messenger 10 for BlackBerry 10\nアカウント: ",
+     "Messenger 10 for BlackBerry 10\n계정: "},
+    {"aboutStatusPrefix",
+     "\nStatus: ", "\nTrạng thái: ", "\nEstado: ", "\nStatut : ", "\nStatus: ", "\nStatus: ",
+     "\nStatus: ", "\nСтатус: ", "\n状态：", "\n状態: ", "\n상태: "},
+    {"aboutE2eePrefix",
+     "\nE2EE: ", "\nE2EE: ", "\nE2EE: ", "\nE2EE : ", "\nE2EE: ", "\nE2EE: ",
+     "\nE2EE: ", "\nE2EE: ", "\nE2EE：", "\nE2EE: ", "\nE2EE: "},
+    {"logoutTitle",
+     "Log out", "Đăng xuất", "Cerrar sesión", "Déconnexion", "Abmelden", "Sair",
+     "Keluar", "Выйти", "退出登录", "ログアウト", "로그아웃"},
+    {"logoutBody",
+     "Log out of Messenger10? Saved credentials on this device will be cleared.",
+     "Đăng xuất khỏi Messenger10? Thông tin đăng nhập lưu trên máy sẽ bị xóa.",
+     "¿Cerrar sesión en Messenger10? Se borrarán las credenciales guardadas en este dispositivo.",
+     "Se déconnecter de Messenger10 ? Les identifiants enregistrés seront effacés.",
+     "Von Messenger10 abmelden? Gespeicherte Zugangsdaten auf diesem Gerät werden gelöscht.",
+     "Sair do Messenger10? As credenciais salvas neste dispositivo serão apagadas.",
+     "Keluar dari Messenger10? Kredensial tersimpan di perangkat ini akan dihapus.",
+     "Выйти из Messenger10? Сохранённые данные входа на устройстве будут удалены.",
+     "退出 Messenger10？此设备上保存的登录凭据将被清除。",
+     "Messenger10 からログアウトしますか？端末に保存された認証情報は消去されます。",
+     "Messenger10에서 로그아웃하시겠습니까? 이 기기에 저장된 로그인 정보가 삭제됩니다."},
 
     // Settings
-    m.insert("settingsTitle", vi ? QString::fromUtf8("Cài đặt") : "Settings");
-    m.insert("secGeneral", vi ? QString::fromUtf8("Chung & Giao diện") : "General & Appearance");
-    m.insert("secAccountSecurity", vi ? QString::fromUtf8("Tài khoản & Bảo mật") : "Account & Security");
-    m.insert("secSystem", vi ? QString::fromUtf8("Hệ thống") : "System");
-    m.insert("language", vi ? QString::fromUtf8("Ngôn ngữ") : "Language");
-    m.insert("lightMode", vi ? QString::fromUtf8("Giao diện sáng") : "Light Mode");
-    m.insert("lightModeDesc", vi ? QString::fromUtf8("Chuyển giữa nền sáng và nền đen AMOLED.") : "Switch between bright theme and pure AMOLED black.");
-    m.insert("compactMode", vi ? QString::fromUtf8("Chế độ thu gọn") : "Compact Mode");
-    m.insert("compactModeDesc", vi ? QString::fromUtf8("Hiển thị nhiều cuộc trò chuyện hơn trên màn hình vuông.") : "Fit more conversations per page on square screens.");
-    m.insert("account", vi ? QString::fromUtf8("Tài khoản") : "Account");
-    m.insert("signInOrCookies", vi ? QString::fromUtf8("Đăng nhập hoặc cập nhật cookies") : "Sign in or update cookies");
-    m.insert("unlockE2ee", vi ? QString::fromUtf8("Mở khóa lịch sử E2EE") : "Unlock E2EE History");
-    m.insert("e2eeUnlocked", vi ? QString::fromUtf8("Đã mở khóa lịch sử mã hóa") : "Encrypted history unlocked");
-    m.insert("e2eePinDesc", vi ? QString::fromUtf8("Nhập mã PIN 6 số để khôi phục tin nhắn mã hóa") : "Enter 6-digit PIN to restore encrypted messages");
-    m.insert("retryE2ee", vi ? QString::fromUtf8("Kết nối lại E2EE") : "Retry E2EE Connection");
-    m.insert("e2eeConnected", vi ? QString::fromUtf8("Đã kết nối") : "Connected");
-    m.insert("e2eeTapReconnect", vi ? QString::fromUtf8("Chạm để kết nối lại đồng bộ E2EE") : "Tap to reconnect E2EE sync");
-    m.insert("signOut", vi ? QString::fromUtf8("Đăng xuất") : "Sign Out");
-    m.insert("signOutDesc", vi ? QString::fromUtf8("Xóa phiên hiện tại trên thiết bị này") : "Clear current session on this device");
-    m.insert("headlessPatchTitle", vi ? QString::fromUtf8("Bản vá bộ nhớ chạy nền (128 MB)") : "Headless Memory Patch (128 MB)");
-    m.insert("headlessPatchInstalling", vi ? QString::fromUtf8("Đang cài bản vá...") : "Installing patch...");
-    m.insert("headlessPatchInstalled", vi ? QString::fromUtf8("Đã cài (giới hạn 128 MB). Chạm để cài lại hoặc đóng app bên dưới.") : "Installed (128 MB cap). Tap to reinstall or close app below.");
-    m.insert("headlessPatchStock", vi ? QString::fromUtf8("Mặc định chỉ 30 MB. Chạm để cài bản vá root 128 MB.") : "Stock cap is 30 MB. Tap to install 128 MB root patch.");
-    m.insert("headlessPatchNoRoot", vi ? QString::fromUtf8("Cần AutoRoot v4 (/var/rootdata/use.root).") : "Requires AutoRoot v4 (/var/rootdata/use.root).");
-    m.insert("closeToApply", vi ? QString::fromUtf8("Đóng Messenger10 để áp dụng") : "Close Messenger10 to Apply");
-    m.insert("diagnosticsLogs", vi ? QString::fromUtf8("Chẩn đoán & Nhật ký") : "Diagnostics & Logs");
-    m.insert("diagnosticsLogsDesc", vi ? QString::fromUtf8("Xem nhật ký service chạy nền và daemon") : "Inspect headless service and daemon logs");
+    {"settingsTitle",
+     "Settings", "Cài đặt", "Ajustes", "Paramètres", "Einstellungen", "Configurações",
+     "Pengaturan", "Настройки", "设置", "設定", "설정"},
+    {"secGeneral",
+     "General & Appearance", "Chung & Giao diện", "General y apariencia", "Général et apparence", "Allgemein & Darstellung", "Geral e aparência",
+     "Umum & Tampilan", "Общие и оформление", "常规与外观", "一般・外観", "일반 및 화면"},
+    {"secAccountSecurity",
+     "Account & Security", "Tài khoản & Bảo mật", "Cuenta y seguridad", "Compte et sécurité", "Konto & Sicherheit", "Conta e segurança",
+     "Akun & Keamanan", "Аккаунт и защита", "账号与安全", "アカウントとセキュリティ", "계정 및 보안"},
+    {"secSystem",
+     "System", "Hệ thống", "Sistema", "Système", "System", "Sistema",
+     "Sistem", "Система", "系统", "システム", "시스템"},
+    {"language",
+     "Language", "Ngôn ngữ", "Idioma", "Langue", "Sprache", "Idioma",
+     "Bahasa", "Язык", "语言", "言語", "언어"},
+    {"lightMode",
+     "Light Mode", "Giao diện sáng", "Modo claro", "Mode clair", "Heller Modus", "Modo claro",
+     "Mode Terang", "Светлая тема", "浅色模式", "ライトモード", "라이트 모드"},
+    {"lightModeDesc",
+     "Switch between bright theme and pure AMOLED black.",
+     "Chuyển giữa nền sáng và nền đen AMOLED.",
+     "Cambia entre tema claro y negro puro AMOLED.",
+     "Alterner entre le thème clair et le noir pur AMOLED.",
+     "Zwischen hellem Design und reinem AMOLED-Schwarz wechseln.",
+     "Alternar entre o tema claro e preto puro AMOLED.",
+     "Beralih antara tema terang dan hitam AMOLED murni.",
+     "Переключение между светлой темой и чёрным AMOLED.",
+     "在浅色主题与纯黑 AMOLED 主题之间切换。",
+     "明るいテーマと AMOLED ピュアブラックを切り替えます。",
+     "밝은 테마와 순수 AMOLED 블랙 테마 간 전환합니다."},
+    {"compactMode",
+     "Compact Mode", "Chế độ thu gọn", "Modo compacto", "Mode compact", "Kompaktmodus", "Modo compacto",
+     "Mode Ringkas", "Компактный вид", "紧凑模式", "コンパクト表示", "컴팩트 모드"},
+    {"compactModeDesc",
+     "Fit more conversations per page on square screens.",
+     "Hiển thị nhiều cuộc trò chuyện hơn trên màn hình vuông.",
+     "Muestra más conversaciones en pantallas cuadradas.",
+     "Afficher plus de discussions sur les écrans carrés.",
+     "Mehr Chats auf quadratischen Bildschirmen anzeigen.",
+     "Exibir mais conversas em telas quadradas.",
+     "Muat lebih banyak obrolan di layar persegi.",
+     "Больше чатов на квадратных экранах.",
+     "在方形屏幕上显示更多对话。",
+     "正方形画面により多くの会話を表示します。",
+     "정사각형 화면에 더 많은 대화를 표시합니다."},
+    {"account",
+     "Account", "Tài khoản", "Cuenta", "Compte", "Konto", "Conta",
+     "Akun", "Аккаунт", "账号", "アカウント", "계정"},
+    {"signInOrCookies",
+     "Sign in or update cookies", "Đăng nhập hoặc cập nhật cookies", "Iniciar sesión o actualizar cookies", "Se connecter ou mettre à jour les cookies", "Anmelden oder Cookies aktualisieren", "Entrar ou atualizar cookies",
+     "Masuk atau perbarui cookies", "Войти или обновить cookies", "登录或更新 Cookies", "ログインまたは Cookies 更新", "로그인 또는 Cookies 업데이트"},
+    {"unlockE2ee",
+     "Unlock E2EE History", "Mở khóa lịch sử E2EE", "Desbloquear historial E2EE", "Déverrouiller l'historique E2EE", "E2EE-Verlauf entsperren", "Desbloquear histórico E2EE",
+     "Buka Riwayat E2EE", "Разблокировать историю E2EE", "解锁端到端加密历史", "E2EE 履歴のロック解除", "E2EE 기록 잠금 해제"},
+    {"e2eeUnlocked",
+     "Encrypted history unlocked", "Đã mở khóa lịch sử mã hóa", "Historial cifrado desbloqueado", "Historique chiffré déverrouillé", "Verschlüsselter Verlauf entsperrt", "Histórico criptografado desbloqueado",
+     "Riwayat terenkripsi terbuka", "Зашифрованная история открыта", "加密历史已解锁", "暗号化履歴は解除済みです", "암호화된 기록이 잠금 해제됨"},
+    {"e2eePinDesc",
+     "Enter 6-digit PIN to restore encrypted messages", "Nhập mã PIN 6 số để khôi phục tin nhắn mã hóa", "Ingresa el PIN de 6 dígitos para restaurar mensajes cifrados", "Saisissez le PIN à 6 chiffres pour restaurer les messages", "6-stellige PIN eingeben, um Nachrichten wiederherzustellen", "Digite o PIN de 6 dígitos para restaurar mensagens",
+     "Masukkan PIN 6 digit untuk memulihkan pesan terenkripsi", "Введите 6-значный PIN для восстановления чатов", "输入 6 位 PIN 码以恢复加密消息", "6 桁の PIN で暗号化メッセージを復元します", "암호화된 메시지를 복원하려면 6자리 PIN을 입력하세요"},
+    {"retryE2ee",
+     "Retry E2EE Connection", "Kết nối lại E2EE", "Reintentar conexión E2EE", "Reconnecter E2EE", "E2EE erneut verbinden", "Reconectar E2EE",
+     "Sambung Ulang E2EE", "Повторить подключение E2EE", "重连 E2EE 会话", "E2EE 接続を再試行", "E2EE 연결 다시 시도"},
+    {"e2eeConnected",
+     "Connected", "Đã kết nối", "Conectado", "Connecté", "Verbunden", "Conectado",
+     "Terhubung", "Подключено", "已连接", "接続済み", "연결됨"},
+    {"e2eeTapReconnect",
+     "Tap to reconnect E2EE sync", "Chạm để kết nối lại đồng bộ E2EE", "Toca para reconectar la sincronización E2EE", "Touchez pour relancer la synchro E2EE", "Tippen zum Neuverbinden der E2EE-Synchronisierung", "Toque para reconectar a sincronização E2EE",
+     "Ketuk untuk menyambung ulang sinkronisasi E2EE", "Нажмите для переподключения E2EE", "点击重新连接 E2EE 同步", "タップして E2EE 同期を再接続", "탭하여 E2EE 동기화 다시 연결"},
+    {"signOut",
+     "Sign Out", "Đăng xuất", "Cerrar sesión", "Déconnexion", "Abmelden", "Sair",
+     "Keluar", "Выйти", "退出登录", "ログアウト", "로그아웃"},
+    {"signOutDesc",
+     "Clear current session on this device", "Xóa phiên hiện tại trên thiết bị này", "Borrar la sesión actual en este dispositivo", "Effacer la session sur cet appareil", "Aktuelle Sitzung auf diesem Gerät löschen", "Limpar a sessão atual neste dispositivo",
+     "Hapus sesi saat ini di perangkat ini", "Очистить текущую сессию на устройстве", "清除此设备上的当前会话", "この端末の現在のセッションを消去します", "이 기기의 현재 세션을 지웁니다"},
+    {"headlessPatchTitle",
+     "Headless Memory Patch (128 MB)", "Bản vá bộ nhớ chạy nền (128 MB)", "Parche de memoria en 2.º plano (128 MB)", "Correctif mémoire en arrière-plan (128 Mo)", "Hintergrund-Speicherpatch (128 MB)", "Patch de memória em 2.º plano (128 MB)",
+     "Patch Memori Latar Belakang (128 MB)", "Патч памяти фона (128 МБ)", "后台内存补丁 (128 MB)", "バックグラウンドメモリパッチ (128 MB)", "백그라운드 메모리 패치 (128 MB)"},
+    {"headlessPatchInstalling",
+     "Installing patch...", "Đang cài bản vá...", "Instalando parche...", "Installation du correctif...", "Patch wird installiert...", "Instalando patch...",
+     "Memasang patch...", "Установка патча...", "正在安装补丁...", "パッチをインストール中...", "패치 설치 중..."},
+    {"headlessPatchInstalled",
+     "Installed (128 MB cap). Tap to reinstall or close app below.",
+     "Đã cài (giới hạn 128 MB). Chạm để cài lại hoặc đóng app bên dưới.",
+     "Instalado (límite 128 MB). Toca para reinstalar o cierra abajo.",
+     "Installé (limite 128 Mo). Touchez pour réinstaller ou fermez ci-dessous.",
+     "Installiert (128-MB-Limit). Tippen zum Neuinstallieren oder unten schließen.",
+     "Instalado (limite de 128 MB). Toque para reinstalar ou feche abaixo.",
+     "Terpasang (batas 128 MB). Ketuk untuk pasang ulang atau tutup di bawah.",
+     "Установлено (лимит 128 МБ). Нажмите для переустановки или закройте ниже.",
+     "已安装（128 MB 上限）。点击重装或在下方关闭应用。",
+     "導入済み (128 MB 上限)。タップで再導入または下でアプリ終了。",
+     "설치됨 (128 MB 한도). 탭하여 재설치하거나 아래에서 앱을 닫으세요."},
+    {"headlessPatchStock",
+     "Stock cap is 30 MB. Tap to install 128 MB root patch.",
+     "Mặc định chỉ 30 MB. Chạm để cài bản vá root 128 MB.",
+     "El límite base es 30 MB. Toca para instalar el parche root de 128 MB.",
+     "Limite d'origine : 30 Mo. Touchez pour installer le correctif root 128 Mo.",
+     "Standardlimit ist 30 MB. Tippen für 128-MB-Root-Patch.",
+     "Limite padrão é 30 MB. Toque para instalar o patch root de 128 MB.",
+     "Batas bawaan 30 MB. Ketuk untuk pasang patch root 128 MB.",
+     "Базовый лимит 30 МБ. Нажмите для установки root-патча 128 МБ.",
+     "默认上限为 30 MB。点击安装 128 MB root 补丁。",
+     "標準上限は 30 MB です。タップで 128 MB root パッチを導入。",
+     "기본 한도는 30 MB입니다. 탭하여 128 MB 루트 패치를 설치하세요."},
+    {"headlessPatchNoRoot",
+     "Requires AutoRoot v4 (/var/rootdata/use.root).",
+     "Cần AutoRoot v4 (/var/rootdata/use.root).",
+     "Requiere AutoRoot v4 (/var/rootdata/use.root).",
+     "Nécessite AutoRoot v4 (/var/rootdata/use.root).",
+     "Erfordert AutoRoot v4 (/var/rootdata/use.root).",
+     "Requer AutoRoot v4 (/var/rootdata/use.root).",
+     "Memerlukan AutoRoot v4 (/var/rootdata/use.root).",
+     "Требуется AutoRoot v4 (/var/rootdata/use.root).",
+     "需要 AutoRoot v4 (/var/rootdata/use.root)。",
+     "AutoRoot v4 (/var/rootdata/use.root) が必要です。",
+     "AutoRoot v4 (/var/rootdata/use.root)가 필요합니다."},
+    {"closeToApply",
+     "Close Messenger10 to Apply", "Đóng Messenger10 để áp dụng", "Cerrar Messenger10 para aplicar", "Fermer Messenger10 pour appliquer", "Messenger10 zum Anwenden schließen", "Fechar Messenger10 para aplicar",
+     "Tutup Messenger10 untuk Menerapkan", "Закрыть Messenger10 для применения", "关闭 Messenger10 以应用", "Messenger10 を閉じて適用", "적용하려면 Messenger10 닫기"},
+    {"diagnosticsLogs",
+     "Diagnostics & Logs", "Chẩn đoán & Nhật ký", "Diagnóstico y registros", "Diagnostics et journaux", "Diagnose & Protokolle", "Diagnóstico e registros",
+     "Diagnostik & Log", "Диагностика и журнал", "诊断与日志", "診断とログ", "진단 및 로그"},
+    {"diagnosticsLogsDesc",
+     "Inspect headless service and daemon logs", "Xem nhật ký service chạy nền và daemon", "Ver registros del servicio y daemon", "Voir les journaux du service et du daemon", "Dienst- und Daemon-Protokolle prüfen", "Ver registros do serviço e daemon",
+     "Periksa log layanan latar belakang dan daemon", "Просмотр логов фонового сервиса и демона", "查看后台服务与守护进程日志", "バックグラウンドサービスとデーモンのログを確認", "백그라운드 서비스 및 데몬 로그 확인"},
 
     // ChatPage
-    m.insert("messageMenuTitle", vi ? QString::fromUtf8("Tin nhắn") : "Message");
-    m.insert("react", vi ? QString::fromUtf8("Thả cảm xúc") : "React");
-    m.insert("reply", vi ? QString::fromUtf8("Trả lời") : "Reply");
-    m.insert("copyText", vi ? QString::fromUtf8("Sao chép chữ") : "Copy text");
-    m.insert("openPhoto", vi ? QString::fromUtf8("Xem ảnh") : "Open photo");
-    m.insert("openLink", vi ? QString::fromUtf8("Mở liên kết") : "Open link");
-    m.insert("unsend", vi ? QString::fromUtf8("Thu hồi") : "Unsend");
-    m.insert("replyingToPrefix", vi ? QString::fromUtf8("Đang trả lời ") : "Replying to ");
-    m.insert("messageWord", vi ? QString::fromUtf8("tin nhắn") : "message");
-    m.insert("voiceCall", vi ? QString::fromUtf8("Cuộc gọi thoại") : "Voice call");
-    m.insert("videoCall", vi ? QString::fromUtf8("Cuộc gọi video") : "Video call");
-    m.insert("callBack", vi ? QString::fromUtf8("Gọi lại") : "Call back");
-    m.insert("attachmentLabel", vi ? QString::fromUtf8("Tệp đính kèm") : "Attachment");
-    m.insert("downloading", vi ? QString::fromUtf8("Đang tải...") : "Downloading...");
-    m.insert("e2eeConnecting", vi ? QString::fromUtf8("đang kết nối...") : "connecting...");
-    m.insert("enterPinBanner", vi ? QString::fromUtf8("Nhập mã PIN 6 số cho lịch sử E2EE") : "Enter 6-digit PIN for E2EE history");
-    m.insert("recordingPrefix", vi ? QString::fromUtf8("Đang ghi âm ") : "Recording ");
-    m.insert("send", vi ? QString::fromUtf8("Gửi") : "Send");
-    m.insert("messageHint", vi ? QString::fromUtf8("Nhắn tin...") : "Message...");
-    m.insert("attachCamera", vi ? QString::fromUtf8("Máy ảnh") : "Camera");
-    m.insert("attachImage", vi ? QString::fromUtf8("Ảnh") : "Image");
-    m.insert("attachVoice", vi ? QString::fromUtf8("Ghi âm") : "Voice");
-    m.insert("attachFile", vi ? QString::fromUtf8("Tệp") : "Files");
-    m.insert("attachLocation", vi ? QString::fromUtf8("Vị trí") : "Location");
-    m.insert("chooseReaction", vi ? QString::fromUtf8("Chọn biểu cảm") : "Choose reaction");
-    m.insert("pickMediaTitle", vi ? QString::fromUtf8("Gửi ảnh hoặc video") : "Send Photo or Video");
-    m.insert("pickFileTitle", vi ? QString::fromUtf8("Gửi tệp") : "Send File");
+    {"messageMenuTitle",
+     "Message", "Tin nhắn", "Mensaje", "Message", "Nachricht", "Mensagem",
+     "Pesan", "Сообщение", "消息", "メッセージ", "메시지"},
+    {"react",
+     "React", "Thả cảm xúc", "Reaccionar", "Réagir", "Reagieren", "Reagir",
+     "Reaksi", "Реакция", "回应", "リアクション", "공감"},
+    {"reply",
+     "Reply", "Trả lời", "Responder", "Répondre", "Antworten", "Responder",
+     "Balas", "Ответить", "回复", "返信", "답장"},
+    {"copyText",
+     "Copy text", "Sao chép chữ", "Copiar texto", "Copier le texte", "Text kopieren", "Copiar texto",
+     "Salin teks", "Копировать текст", "复制文本", "テキストをコピー", "텍스트 복사"},
+    {"openPhoto",
+     "Open photo", "Xem ảnh", "Abrir foto", "Ouvrir la photo", "Foto öffnen", "Abrir foto",
+     "Buka foto", "Открыть фото", "打开图片", "写真を開く", "사진 열기"},
+    {"openLink",
+     "Open link", "Mở liên kết", "Abrir enlace", "Ouvrir le lien", "Link öffnen", "Abrir link",
+     "Buka tautan", "Открыть ссылку", "打开链接", "リンクを開く", "링크 열기"},
+    {"unsend",
+     "Unsend", "Thu hồi", "Anular envío", "Retirer", "Zurückziehen", "Cancelar envio",
+     "Batalkan pesan", "Отменить отправку", "撤回", "送信取り消し", "전송 취소"},
+    {"replyingToPrefix",
+     "Replying to ", "Đang trả lời ", "Respondiendo a ", "En réponse à ", "Antwort an ", "Respondendo a ",
+     "Membalas ", "Ответ ", "回复 ", "返信先: ", "답장 대상: "},
+    {"messageWord",
+     "message", "tin nhắn", "mensaje", "message", "Nachricht", "mensagem",
+     "pesan", "сообщение", "消息", "メッセージ", "메시지"},
+    {"voiceCall",
+     "Voice call", "Cuộc gọi thoại", "Llamada de voz", "Appel vocal", "Sprachanruf", "Chamada de voz",
+     "Panggilan suara", "Аудиозвонок", "语音通话", "音声通話", "음성 통화"},
+    {"videoCall",
+     "Video call", "Cuộc gọi video", "Videollamada", "Appel vidéo", "Videoanruf", "Chamada de vídeo",
+     "Panggilan video", "Видеозвонок", "视频通话", "ビデオ通話", "영상 통화"},
+    {"callBack",
+     "Call back", "Gọi lại", "Devolver llamada", "Rappeler", "Zurückrufen", "Ligar de volta",
+     "Telepon balik", "Перезвонить", "回拨", "折り返す", "다시 걸기"},
+    {"attachmentLabel",
+     "Attachment", "Tệp đính kèm", "Adjunto", "Pièce jointe", "Anhang", "Anexo",
+     "Lampiran", "Вложение", "附件", "添付ファイル", "첨부파일"},
+    {"downloading",
+     "Downloading...", "Đang tải...", "Descargando...", "Téléchargement...", "Wird geladen...", "Baixando...",
+     "Mengunduh...", "Загрузка...", "正在下载...", "ダウンロード中...", "다운로드 중..."},
+    {"e2eeConnecting",
+     "connecting...", "đang kết nối...", "conectando...", "connexion...", "verbindet...", "conectando...",
+     "menghubungkan...", "подключение...", "连接中...", "接続中...", "연결 중..."},
+    {"enterPinBanner",
+     "Enter 6-digit PIN for E2EE history", "Nhập mã PIN 6 số cho lịch sử E2EE", "Ingresa PIN de 6 dígitos para historial E2EE", "PIN à 6 chiffres pour l'historique E2EE", "6-stellige PIN für E2EE-Verlauf eingeben", "Digite o PIN de 6 dígitos para histórico E2EE",
+     "Masukkan PIN 6 digit untuk riwayat E2EE", "Введите 6-значный PIN для истории E2EE", "输入 6 位 PIN 查看加密历史", "E2EE 履歴の 6 桁 PIN を入力", "E2EE 기록용 6자리 PIN 입력"},
+    {"recordingPrefix",
+     "Recording ", "Đang ghi âm ", "Grabando ", "Enregistrement ", "Aufnahme ", "Gravando ",
+     "Merekam ", "Запись ", "正在录音 ", "録音中 ", "녹음 중 "},
+    {"send",
+     "Send", "Gửi", "Enviar", "Envoyer", "Senden", "Enviar",
+     "Kirim", "Отпр.", "发送", "送信", "보내기"},
+    {"messageHint",
+     "Message...", "Nhắn tin...", "Mensaje...", "Message...", "Nachricht...", "Mensagem...",
+     "Pesan...", "Сообщение...", "发消息...", "メッセージ...", "메시지..."},
+    {"attachCamera",
+     "Camera", "Máy ảnh", "Cámara", "Caméra", "Kamera", "Câmera",
+     "Kamera", "Камера", "拍照", "カメラ", "카메라"},
+    {"attachImage",
+     "Image", "Ảnh", "Imagen", "Image", "Bild", "Imagem",
+     "Gambar", "Фото", "图片", "画像", "이미지"},
+    {"attachVoice",
+     "Voice", "Ghi âm", "Voz", "Vocal", "Sprache", "Voz",
+     "Suara", "Голос", "语音", "音声", "음성"},
+    {"attachFile",
+     "Files", "Tệp", "Archivos", "Fichiers", "Dateien", "Arquivos",
+     "Berkas", "Файлы", "文件", "ファイル", "파일"},
+    {"attachLocation",
+     "Location", "Vị trí", "Ubicación", "Position", "Standort", "Local",
+     "Lokasi", "Гео", "位置", "位置情報", "위치"},
+    {"chooseReaction",
+     "Choose reaction", "Chọn biểu cảm", "Elige una reacción", "Choisir une réaction", "Reaktion wählen", "Escolher reação",
+     "Pilih reaksi", "Выберите реакцию", "选择回应", "リアクションを選択", "공감 선택"},
+    {"pickMediaTitle",
+     "Send Photo or Video", "Gửi ảnh hoặc video", "Enviar foto o video", "Envoyer photo ou vidéo", "Foto oder Video senden", "Enviar foto ou vídeo",
+     "Kirim Foto atau Video", "Отправить фото/видео", "发送照片或视频", "写真や動画を送信", "사진 또는 동영상 보내기"},
+    {"pickFileTitle",
+     "Send File", "Gửi tệp", "Enviar archivo", "Envoyer un fichier", "Datei senden", "Enviar arquivo",
+     "Kirim Berkas", "Отправить файл", "发送文件", "ファイルを送信", "파일 보내기"},
 
     // ThreadInfoSheet
-    m.insert("chatInfo", vi ? QString::fromUtf8("Thông tin đoạn chat") : "Chat Info");
-    m.insert("audioCall", vi ? QString::fromUtf8("Gọi thoại") : "Audio");
-    m.insert("profile", vi ? QString::fromUtf8("Trang cá nhân") : "Profile");
-    m.insert("mute", vi ? QString::fromUtf8("Tắt thông báo") : "Mute");
-    m.insert("unmute", vi ? QString::fromUtf8("Bật thông báo") : "Unmute");
-    m.insert("searchMessagesHint", vi ? QString::fromUtf8("Tìm tin nhắn trong đoạn chat này...") : "Search messages in this chat...");
-    m.insert("noSearchResults", vi ? QString::fromUtf8("Không tìm thấy tin nhắn nào trong lịch sử đã tải.") : "No matching messages in loaded history.");
-    m.insert("tabPhotos", vi ? QString::fromUtf8("Ảnh") : "Photos");
-    m.insert("tabFiles", vi ? QString::fromUtf8("Tệp") : "Files");
-    m.insert("tabLinks", vi ? QString::fromUtf8("Liên kết") : "Links");
-    m.insert("noSharedItems", vi ? QString::fromUtf8("Chưa có mục nào trong lịch sử đã tải.") : "No items in loaded conversation history.");
-    m.insert("photoFromPrefix", vi ? QString::fromUtf8("Ảnh từ ") : "Photo from ");
-    m.insert("moreActions", vi ? QString::fromUtf8("Hành động khác") : "More actions");
-    m.insert("mediaFilesLinks", vi ? QString::fromUtf8("File phương tiện, file và liên kết") : "Media, files & links");
-    m.insert("searchInChat", vi ? QString::fromUtf8("Tìm kiếm trong cuộc trò chuyện") : "Search in conversation");
-    m.insert("loadOlder", vi ? QString::fromUtf8("Tải tin nhắn cũ hơn") : "Load older messages");
-    m.insert("allHistoryLoaded", vi ? QString::fromUtf8("Đã tải toàn bộ lịch sử") : "All history loaded");
-    m.insert("privacySupport", vi ? QString::fromUtf8("Quyền riêng tư & hỗ trợ") : "Privacy & support");
-    m.insert("notificationsLabel", vi ? QString::fromUtf8("Thông báo") : "Notifications");
-    m.insert("notificationsMuted", vi ? QString::fromUtf8("Đã tắt cho đoạn chat này") : "Muted for this chat");
-    m.insert("notificationsOn", vi ? QString::fromUtf8("Đang bật") : "Enabled");
-    m.insert("e2eeLabel", vi ? QString::fromUtf8("Mã hóa đầu cuối") : "End-to-end encryption");
-    m.insert("connectingCall", vi ? QString::fromUtf8("Đang kết nối") : "Connecting");
-    m.insert("standardChat", vi ? QString::fromUtf8("Đoạn chat Messenger tiêu chuẩn") : "Standard Messenger chat");
-    m.insert("encryptedHistory", vi ? QString::fromUtf8("Lịch sử mã hóa") : "Encrypted history");
-    m.insert("unlockedLabel", vi ? QString::fromUtf8("Đã mở khóa") : "Unlocked");
-    m.insert("tapToUnlockPin", vi ? QString::fromUtf8("Chạm để mở khóa bằng mã PIN 6 số") : "Tap to unlock with 6-digit PIN");
-    m.insert("reconnectE2eeSession", vi ? QString::fromUtf8("Kết nối lại phiên E2EE") : "Reconnect E2EE session");
+    {"chatInfo",
+     "Chat Info", "Thông tin đoạn chat", "Info del chat", "Infos discussion", "Chat-Info", "Info da conversa",
+     "Info Obrolan", "О чате", "聊天信息", "チャット情報", "채팅 정보"},
+    {"audioCall",
+     "Audio", "Gọi thoại", "Audio", "Audio", "Audio", "Áudio",
+     "Audio", "Аудио", "语音", "音声", "음성"},
+    {"profile",
+     "Profile", "Trang cá nhân", "Perfil", "Profil", "Profil", "Perfil",
+     "Profil", "Профиль", "主页", "プロフィール", "프로필"},
+    {"mute",
+     "Mute", "Tắt thông báo", "Silenciar", "Sourdine", "Stumm", "Silenciar",
+     "Bisukan", "Без звука", "静音", "ミュート", "알림 끄기"},
+    {"unmute",
+     "Unmute", "Bật thông báo", "Activar", "Réactiver", "Ton an", "Reativar",
+     "Bunyikan", "Со звуком", "取消静音", "ミュート解除", "알림 켜기"},
+    {"searchMessagesHint",
+     "Search messages in this chat...", "Tìm tin nhắn trong đoạn chat này...", "Buscar mensajes en este chat...", "Rechercher dans ce chat...", "Nachrichten durchsuchen...", "Buscar mensagens nesta conversa...",
+     "Cari pesan di obrolan ini...", "Поиск сообщений в чате...", "在此聊天中搜索消息...", "このチャットを検索...", "이 채팅에서 메시지 검색..."},
+    {"noSearchResults",
+     "No matching messages in loaded history.", "Không tìm thấy tin nhắn nào trong lịch sử đã tải.", "No hay mensajes que coincidan en el historial cargado.", "Aucun message trouvé dans l'historique chargé.", "Keine passenden Nachrichten im geladenen Verlauf.", "Nenhuma mensagem encontrada no histórico carregado.",
+     "Tidak ada pesan cocok di riwayat termuat.", "Совпадений в загруженной истории нет.", "已加载的历史记录中没有匹配消息。", "読み込んだ履歴に一致するメッセージはありません。", "불러온 기록에 일치하는 메시지가 없습니다."},
+    {"tabPhotos",
+     "Photos", "Ảnh", "Fotos", "Photos", "Fotos", "Fotos",
+     "Foto", "Фото", "照片", "写真", "사진"},
+    {"tabFiles",
+     "Files", "Tệp", "Archivos", "Fichiers", "Dateien", "Arquivos",
+     "Berkas", "Файлы", "文件", "ファイル", "파일"},
+    {"tabLinks",
+     "Links", "Liên kết", "Enlaces", "Liens", "Links", "Links",
+     "Tautan", "Ссылки", "链接", "リンク", "링크"},
+    {"noSharedItems",
+     "No items in loaded conversation history.", "Chưa có mục nào trong lịch sử đã tải.", "Sin elementos en el historial cargado.", "Aucun élément dans l'historique chargé.", "Keine Einträge im geladenen Verlauf.", "Nenhum item no histórico carregado.",
+     "Belum ada item di riwayat termuat.", "Нет элементов в загруженной истории.", "已加载的聊天记录中暂无内容。", "読み込んだ履歴に項目がありません。", "불러온 대화 기록에 항목이 없습니다."},
+    {"photoFromPrefix",
+     "Photo from ", "Ảnh từ ", "Foto de ", "Photo de ", "Foto von ", "Foto de ",
+     "Foto dari ", "Фото от ", "来自的图：", "写真: ", "보낸 사진: "},
+    {"moreActions",
+     "More actions", "Hành động khác", "Más acciones", "Plus d'actions", "Weitere Aktionen", "Mais ações",
+     "Tindakan lainnya", "Другие действия", "更多操作", "その他の操作", "추가 작업"},
+    {"mediaFilesLinks",
+     "Media, files & links", "File phương tiện, file và liên kết", "Multimedia, archivos y enlaces", "Médias, fichiers et liens", "Medien, Dateien & Links", "Mídia, arquivos e links",
+     "Media, berkas & tautan", "Медиа, файлы и ссылки", "媒体、文件和链接", "メディア・ファイル・リンク", "미디어, 파일 및 링크"},
+    {"searchInChat",
+     "Search in conversation", "Tìm kiếm trong cuộc trò chuyện", "Buscar en la conversación", "Rechercher dans la conversation", "In Unterhaltung suchen", "Pesquisar na conversa",
+     "Cari dalam percakapan", "Поиск в переписке", "在对话中搜索", "会話内を検索", "대화에서 검색"},
+    {"loadOlder",
+     "Load older messages", "Tải tin nhắn cũ hơn", "Cargar mensajes antiguos", "Charger les anciens messages", "Ältere Nachrichten laden", "Carregar mensagens antigas",
+     "Muat pesan lama", "Загрузить старые сообщения", "加载更早的消息", "以前のメッセージを読み込む", "이전 메시지 불러오기"},
+    {"allHistoryLoaded",
+     "All history loaded", "Đã tải toàn bộ lịch sử", "Todo el historial cargado", "Tout l'historique est chargé", "Gesamter Verlauf geladen", "Todo o histórico carregado",
+     "Semua riwayat telah dimuat", "Вся история загружена", "已加载全部历史记录", "すべての履歴を読み込みました", "모든 기록을 불러왔습니다"},
+    {"privacySupport",
+     "Privacy & support", "Quyền riêng tư & hỗ trợ", "Privacidad y ayuda", "Confidentialité et aide", "Datenschutz & Support", "Privacidade e suporte",
+     "Privasi & dukungan", "Приватность и помощь", "隐私与支持", "プライバシーとサポート", "개인정보 보호 및 지원"},
+    {"notificationsLabel",
+     "Notifications", "Thông báo", "Notificaciones", "Notifications", "Benachrichtigungen", "Notificações",
+     "Notifikasi", "Уведомления", "通知", "通知", "알림"},
+    {"notificationsMuted",
+     "Muted for this chat", "Đã tắt cho đoạn chat này", "Silenciado para este chat", "En sourdine pour ce chat", "Für diesen Chat stummgeschaltet", "Silenciado para esta conversa",
+     "Dibisukan untuk obrolan ini", "Отключены для этого чата", "已静音此对话", "このチャットはミュート中", "이 채팅 알림 꺼짐"},
+    {"notificationsOn",
+     "Enabled", "Đang bật", "Activadas", "Activées", "Aktiviert", "Ativadas",
+     "Aktif", "Включены", "已开启", "オン", "켜짐"},
+    {"e2eeLabel",
+     "End-to-end encryption", "Mã hóa đầu cuối", "Cifrado de extremo a extremo", "Chiffrement de bout en bout", "Ende-zu-Ende-Verschlüsselung", "Criptografia de ponta a ponta",
+     "Enkripsi ujung ke ujung", "Сквозное шифрование", "端到端加密", "エンドツーエンド暗号化", "종단 간 암호화"},
+    {"connectingCall",
+     "Connecting", "Đang kết nối", "Conectando", "Connexion", "Verbindet", "Conectando",
+     "Menghubungkan", "Подключение", "连接中", "接続中", "연결 중"},
+    {"standardChat",
+     "Standard Messenger chat", "Đoạn chat Messenger tiêu chuẩn", "Chat estándar de Messenger", "Discussion Messenger standard", "Standard-Messenger-Chat", "Conversa padrão do Messenger",
+     "Obrolan Messenger standar", "Обычный чат Messenger", "标准 Messenger 对话", "通常の Messenger チャット", "일반 Messenger 채팅"},
+    {"encryptedHistory",
+     "Encrypted history", "Lịch sử mã hóa", "Historial cifrado", "Historique chiffré", "Verschlüsselter Verlauf", "Histórico criptografado",
+     "Riwayat terenkripsi", "Зашифрованная история", "加密历史记录", "暗号化履歴", "암호화된 기록"},
+    {"unlockedLabel",
+     "Unlocked", "Đã mở khóa", "Desbloqueado", "Déverrouillé", "Entsperrt", "Desbloqueado",
+     "Terbuka", "Разблокировано", "已解锁", "解除済み", "잠금 해제됨"},
+    {"tapToUnlockPin",
+     "Tap to unlock with 6-digit PIN", "Chạm để mở khóa bằng mã PIN 6 số", "Toca para desbloquear con PIN de 6 dígitos", "Touchez pour déverrouiller par PIN", "Mit 6-stelliger PIN entsperren", "Toque para desbloquear com PIN",
+     "Ketuk untuk buka dengan PIN 6 digit", "Нажмите для ввода 6-значного PIN", "点击输入 6 位 PIN 码解锁", "6 桁の PIN で解除", "6자리 PIN으로 잠금 해제"},
+    {"reconnectE2eeSession",
+     "Reconnect E2EE session", "Kết nối lại phiên E2EE", "Reconectar sesión E2EE", "Reconnecter la session E2EE", "E2EE-Sitzung neu verbinden", "Reconectar sessão E2EE",
+     "Sambung ulang sesi E2EE", "Переподключить E2EE", "重新连接 E2EE 会话", "E2EE セッションを再接続", "E2EE 세션 다시 연결"},
 
     // LoginSheet
-    m.insert("loginTitle", vi ? QString::fromUtf8("Đăng nhập Facebook") : "Sign in to Facebook");
-    m.insert("tabPassword", vi ? QString::fromUtf8("Email / Mật khẩu") : "Email / Pass");
-    m.insert("tabCookies", "Cookies");
-    m.insert("logInAction", vi ? QString::fromUtf8("Đăng nhập") : "Log in");
-    m.insert("verifyAction", vi ? QString::fromUtf8("Xác minh") : "Verify");
-    m.insert("continueAction", vi ? QString::fromUtf8("Tiếp tục") : "Continue");
-    m.insert("cookiesTip", vi ? QString::fromUtf8("Mẹo: Nếu Facebook chặn đăng nhập thiết bị mới, hãy chuyển sang tab Cookies.")
-                              : "Tip: If Facebook flags new device logins on your account, use the Cookies tab instead.");
-    m.insert("emailOrPhone", vi ? QString::fromUtf8("Email hoặc số điện thoại") : "Email or phone");
-    m.insert("passwordHint", vi ? QString::fromUtf8("Mật khẩu") : "Password");
-    m.insert("inputHint", vi ? QString::fromUtf8("Nhập liệu") : "Input");
-    m.insert("pasteCookiesHint", vi ? QString::fromUtf8("Dán JSON / header cookie Facebook vào đây") : "Paste Facebook cookie JSON / header here");
-    m.insert("verifyCookies", vi ? QString::fromUtf8("Xác minh bằng cookies") : "Verify with cookies");
-    m.insert("waitingApproval", vi ? QString::fromUtf8("Đang chờ phê duyệt trên thiết bị khác...") : "Waiting for approval on another device...");
-    m.insert("tryAnotherWay", vi ? QString::fromUtf8("Quay lại / Thử cách khác") : "Go back / Try another way");
-    m.insert("reloadSignIn", vi ? QString::fromUtf8("Tải lại đăng nhập") : "Reload sign-in");
-    m.insert("quickPasteLabel", vi ? QString::fromUtf8("Dán nhanh (Cookie-Editor JSON, Cookie header hoặc cookies.txt):")
-                                   : "Quick paste (Cookie-Editor JSON, Cookie header, or cookies.txt):");
-    m.insert("quickPasteHint", vi ? QString::fromUtf8("Dán chuỗi cookie để tự động điền") : "Paste full cookie JSON / header here to auto-fill");
-    m.insert("xsHint", vi ? QString::fromUtf8("giá trị cookie xs") : "xs cookie value");
-    m.insert("cUserHint", vi ? QString::fromUtf8("ID người dùng Facebook (số)") : "Numeric Facebook user ID");
-    m.insert("datrHint", vi ? QString::fromUtf8("giá trị cookie datr") : "datr cookie value");
-    m.insert("loginWithCookiesBtn", vi ? QString::fromUtf8("Đăng nhập bằng Cookies") : "Log in with Cookies");
+    {"loginTitle",
+     "Sign in to Facebook", "Đăng nhập Facebook", "Iniciar sesión en Facebook", "Connexion à Facebook", "Bei Facebook anmelden", "Entrar no Facebook",
+     "Masuk ke Facebook", "Войти в Facebook", "登录 Facebook", "Facebook にログイン", "Facebook 로그인"},
+    {"tabPassword",
+     "Email / Pass", "Email / Mật khẩu", "Correo / Clave", "E-mail / Mot de passe", "E-Mail / Passwort", "E-mail / Senha",
+     "Email / Sandi", "Эл. почта / Пароль", "邮箱 / 密码", "メール / パス", "이메일 / 비밀번호"},
+    {"tabCookies",
+     "Cookies", "Cookies", "Cookies", "Cookies", "Cookies", "Cookies",
+     "Cookies", "Cookies", "Cookies", "Cookies", "Cookies"},
+    {"logInAction",
+     "Log in", "Đăng nhập", "Entrar", "Connexion", "Anmelden", "Entrar",
+     "Masuk", "Войти", "登录", "ログイン", "로그인"},
+    {"verifyAction",
+     "Verify", "Xác minh", "Verificar", "Vérifier", "Bestätigen", "Verificar",
+     "Verifikasi", "Подтвердить", "验证", "確認", "인증"},
+    {"continueAction",
+     "Continue", "Tiếp tục", "Continuar", "Continuer", "Weiter", "Continuar",
+     "Lanjut", "Далее", "继续", "次へ", "계속"},
+    {"cookiesTip",
+     "Tip: If Facebook flags new device logins on your account, use the Cookies tab instead.",
+     "Mẹo: Nếu Facebook chặn đăng nhập thiết bị mới, hãy chuyển sang tab Cookies.",
+     "Consejo: Si Facebook bloquea el inicio en dispositivo nuevo, usa la pestaña Cookies.",
+     "Astuce : Si Facebook bloque les nouveaux appareils, utilisez l'onglet Cookies.",
+     "Tipp: Falls Facebook neue Geräte blockiert, nutze stattdessen den Tab Cookies.",
+     "Dica: Se o Facebook bloquear o login no dispositivo novo, use a aba Cookies.",
+     "Tips: Jika Facebook memblokir perangkat baru, gunakan tab Cookies.",
+     "Совет: Если Facebook блокирует вход с нового устройства, используйте вкладку Cookies.",
+     "提示：如果 Facebook 拦截新设备登录，请改用 Cookies 标签页。",
+     "ヒント: 新しい端末でのログインが制限される場合は Cookies タブをお使いください。",
+     "팁: Facebook에서 새 기기 로그인을 차단하면 Cookies 탭을 사용하세요."},
+    {"emailOrPhone",
+     "Email or phone", "Email hoặc số điện thoại", "Correo o teléfono", "E-mail ou téléphone", "E-Mail oder Telefon", "E-mail ou telefone",
+     "Email atau telepon", "Эл. почта или телефон", "邮箱或手机号", "メールまたは電話番号", "이메일 또는 전화번호"},
+    {"passwordHint",
+     "Password", "Mật khẩu", "Contraseña", "Mot de passe", "Passwort", "Senha",
+     "Kata sandi", "Пароль", "密码", "パスワード", "비밀번호"},
+    {"inputHint",
+     "Input", "Nhập liệu", "Entrada", "Saisie", "Eingabe", "Entrada",
+     "Input", "Ввод", "输入", "入力", "입력"},
+    {"pasteCookiesHint",
+     "Paste Facebook cookie JSON / header here", "Dán JSON / header cookie Facebook vào đây", "Pega aquí JSON / header de cookies de Facebook", "Collez ici le JSON / l'en-tête des cookies", "Facebook-Cookie-JSON / Header hier einfügen", "Cole aqui JSON / header de cookies do Facebook",
+     "Tempel JSON / header cookie Facebook di sini", "Вставьте JSON / заголовок cookies Facebook", "在此粘贴 Facebook Cookie JSON / 请求头", "Facebook の Cookie JSON / ヘッダーを貼り付け", "여기에 Facebook 쿠키 JSON / 헤더 붙여넣기"},
+    {"verifyCookies",
+     "Verify with cookies", "Xác minh bằng cookies", "Verificar con cookies", "Vérifier par cookies", "Mit Cookies bestätigen", "Verificar com cookies",
+     "Verifikasi dengan cookies", "Подтвердить через cookies", "使用 Cookies 验证", "Cookies で確認", "Cookies로 인증"},
+    {"waitingApproval",
+     "Waiting for approval on another device...", "Đang chờ phê duyệt trên thiết bị khác...", "Esperando aprobación en otro dispositivo...", "En attente d'approbation sur un autre appareil...", "Warte auf Bestätigung auf anderem Gerät...", "Aguardando aprovação em outro dispositivo...",
+     "Menunggu persetujuan di perangkat lain...", "Ожидание подтверждения на другом устройстве...", "正在等待其他设备批准...", "他の端末での承認を待機中...", "다른 기기에서 승인 대기 중..."},
+    {"tryAnotherWay",
+     "Go back / Try another way", "Quay lại / Thử cách khác", "Volver / Probar otro método", "Retour / Autre méthode", "Zurück / Anders versuchen", "Voltar / Tentar outro modo",
+     "Kembali / Coba cara lain", "Назад / Другой способ", "返回 / 尝试其他方式", "戻る / 別の方法を試す", "뒤로 / 다른 방법 시도"},
+    {"reloadSignIn",
+     "Reload sign-in", "Tải lại đăng nhập", "Recargar acceso", "Recharger la connexion", "Anmeldung neu laden", "Recarregar login",
+     "Muat ulang masuk", "Перезагрузить вход", "重新加载登录", "ログインを再読み込み", "로그인 새로고침"},
+    {"quickPasteLabel",
+     "Quick paste (Cookie-Editor JSON, Cookie header, or cookies.txt):",
+     "Dán nhanh (Cookie-Editor JSON, Cookie header hoặc cookies.txt):",
+     "Pegado rápido (Cookie-Editor JSON, Cookie header o cookies.txt):",
+     "Collage rapide (Cookie-Editor JSON, en-tête Cookie ou cookies.txt) :",
+     "Schnell einfügen (Cookie-Editor JSON, Cookie-Header oder cookies.txt):",
+     "Colagem rápida (Cookie-Editor JSON, cabeçalho Cookie ou cookies.txt):",
+     "Tempel cepat (Cookie-Editor JSON, header Cookie, atau cookies.txt):",
+     "Быстрая вставка (Cookie-Editor JSON, заголовок Cookie или cookies.txt):",
+     "快速粘贴（Cookie-Editor JSON、Cookie 请求头或 cookies.txt）：",
+     "クイック貼り付け (Cookie-Editor JSON / Cookie ヘッダー / cookies.txt):",
+     "빠른 붙여넣기 (Cookie-Editor JSON, Cookie 헤더 또는 cookies.txt):"},
+    {"quickPasteHint",
+     "Paste full cookie JSON / header here to auto-fill", "Dán chuỗi cookie để tự động điền", "Pega el JSON / header completo para rellenar", "Collez les cookies complets pour remplir", "Vollständigen Cookie-String zum Ausfüllen einfügen", "Cole os cookies completos para preencher",
+     "Tempel string cookie lengkap untuk isi otomatis", "Вставьте строку cookies для автозаполнения", "粘贴完整 Cookie 字符串以自动填充", "Cookie 文字列を貼り付けて自動入力", "자동 입력을 위해 전체 쿠키 붙여넣기"},
+    {"xsHint",
+     "xs cookie value", "giá trị cookie xs", "valor de cookie xs", "valeur du cookie xs", "xs-Cookie-Wert", "valor do cookie xs",
+     "nilai cookie xs", "значение cookie xs", "xs cookie 值", "xs Cookie の値", "xs 쿠키 값"},
+    {"cUserHint",
+     "Numeric Facebook user ID", "ID người dùng Facebook (số)", "ID numérico de usuario de Facebook", "ID numérique Facebook", "Numerische Facebook-Nutzer-ID", "ID numérico do usuário Facebook",
+     "ID pengguna Facebook numerik", "Числовой ID пользователя Facebook", "数字版 Facebook 用户 ID", "Facebook ユーザー ID (数字)", "숫자 Facebook 사용자 ID"},
+    {"datrHint",
+     "datr cookie value", "giá trị cookie datr", "valor de cookie datr", "valeur du cookie datr", "datr-Cookie-Wert", "valor do cookie datr",
+     "nilai cookie datr", "значение cookie datr", "datr cookie 值", "datr Cookie の値", "datr 쿠키 값"},
+    {"loginWithCookiesBtn",
+     "Log in with Cookies", "Đăng nhập bằng Cookies", "Iniciar sesión con Cookies", "Connexion par Cookies", "Mit Cookies anmelden", "Entrar com Cookies",
+     "Masuk dengan Cookies", "Войти через Cookies", "使用 Cookies 登录", "Cookies でログイン", "Cookies로 로그인"},
 
-    // PinSheet & LogSheet & ImageViewerSheet
-    m.insert("pinTitle", vi ? QString::fromUtf8("Mở khóa lịch sử E2EE") : "Unlock E2EE History");
-    m.insert("unlockBtn", vi ? QString::fromUtf8("Mở khóa") : "Unlock");
-    m.insert("pinDesc", vi ? QString::fromUtf8("Nhập mã PIN 6 số của Bộ nhớ bảo mật Messenger để khôi phục lịch sử chat mã hóa.")
-                           : "Enter your 6-digit Messenger Secure Storage PIN to restore encrypted chat history.");
-    m.insert("pinHint", vi ? QString::fromUtf8("Mã PIN 6 số") : "6-digit PIN");
-    m.insert("logsTitle", vi ? QString::fromUtf8("Nhật ký hệ thống") : "Daemon Logs");
-    m.insert("photoTitle", vi ? QString::fromUtf8("Ảnh") : "Photo");
+    // PinSheet, LogSheet & ImageViewerSheet
+    {"pinTitle",
+     "Unlock E2EE History", "Mở khóa lịch sử E2EE", "Desbloquear historial E2EE", "Déverrouiller l'historique E2EE", "E2EE-Verlauf entsperren", "Desbloquear histórico E2EE",
+     "Buka Riwayat E2EE", "История E2EE", "解锁加密历史", "E2EE 履歴の解除", "E2EE 기록 잠금 해제"},
+    {"unlockBtn",
+     "Unlock", "Mở khóa", "Desbloquear", "Déverrouiller", "Entsperren", "Desbloquear",
+     "Buka", "Открыть", "解锁", "解除", "잠금 해제"},
+    {"pinDesc",
+     "Enter your 6-digit Messenger Secure Storage PIN to restore encrypted chat history.",
+     "Nhập mã PIN 6 số của Bộ nhớ bảo mật Messenger để khôi phục lịch sử chat mã hóa.",
+     "Ingresa tu PIN de 6 dígitos de almacenamiento seguro de Messenger para restaurar tus chats.",
+     "Saisissez le PIN à 6 chiffres du stockage sécurisé Messenger pour restaurer vos messages.",
+     "Gib deine 6-stellige PIN für den sicheren Messenger-Speicher ein.",
+     "Digite seu PIN de 6 dígitos do Armazenamento Seguro do Messenger.",
+     "Masukkan PIN 6 digit Penyimpanan Aman Messenger untuk memulihkan obrolan.",
+     "Введите 6-значный PIN защищённого хранилища Messenger для восстановления чатов.",
+     "输入 6 位 Messenger 安全存储 PIN 码以恢复加密聊天记录。",
+     "暗号化チャット履歴を復元するため 6 桁の Messenger セキュアストレージ PIN を入力してください。",
+     "암호화된 채팅 기록을 복원하려면 6자리 Messenger 보안 저장소 PIN을 입력하세요."},
+    {"pinHint",
+     "6-digit PIN", "Mã PIN 6 số", "PIN de 6 dígitos", "PIN à 6 chiffres", "6-stellige PIN", "PIN de 6 dígitos",
+     "PIN 6 digit", "6-значный PIN", "6 位 PIN 码", "6 桁の PIN", "6자리 PIN"},
+    {"logsTitle",
+     "Daemon Logs", "Nhật ký hệ thống", "Registros del sistema", "Journaux système", "Systemprotokolle", "Registros do sistema",
+     "Log Sistem", "Системный журнал", "系统日志", "システムログ", "시스템 로그"},
+    {"photoTitle",
+     "Photo", "Ảnh", "Foto", "Photo", "Foto", "Foto",
+     "Foto", "Фото", "照片", "写真", "사진"},
 
     // CallSheet & CallBanner
-    m.insert("messengerVideo", "Messenger Video");
-    m.insert("messengerVoice", vi ? QString::fromUtf8("Messenger Thoại") : "Messenger Voice");
-    m.insert("incomingVoice", vi ? QString::fromUtf8("Cuộc gọi thoại đến") : "Incoming voice call");
-    m.insert("incomingVideo", vi ? QString::fromUtf8("Cuộc gọi video đến") : "Incoming video call");
-    m.insert("incomingShort", vi ? QString::fromUtf8("Cuộc gọi đến") : "Incoming");
-    m.insert("calling", vi ? QString::fromUtf8("Đang gọi...") : "Calling...");
-    m.insert("ringing", vi ? QString::fromUtf8("Đang đổ chuông...") : "Ringing...");
-    m.insert("connectingCallEllipsis", vi ? QString::fromUtf8("Đang kết nối...") : "Connecting...");
-    m.insert("inCallPrefix", vi ? QString::fromUtf8("Đang gọi · ") : "In call · ");
-    m.insert("decline", vi ? QString::fromUtf8("Từ chối") : "Decline");
-    m.insert("answer", vi ? QString::fromUtf8("Trả lời") : "Answer");
-    m.insert("muteMic", vi ? QString::fromUtf8("Tắt mic") : "Mute");
-    m.insert("unmuteMic", vi ? QString::fromUtf8("Bật mic") : "Unmute");
-    m.insert("speakerOn", vi ? QString::fromUtf8("Loa ngoài") : "Speaker");
-    m.insert("earpiece", vi ? QString::fromUtf8("Loa trong") : "Earpiece");
-    m.insert("endCall", vi ? QString::fromUtf8("Kết thúc") : "End");
-    m.insert("tapToReturnCall", vi ? QString::fromUtf8("Chạm để quay lại") : "Tap to return");
+    {"messengerVideo",
+     "Messenger Video", "Messenger Video", "Messenger Video", "Messenger Vidéo", "Messenger-Video", "Messenger Vídeo",
+     "Messenger Video", "Messenger Видео", "Messenger 视频", "Messenger ビデオ", "Messenger 영상"},
+    {"messengerVoice",
+     "Messenger Voice", "Messenger Thoại", "Messenger Voz", "Messenger Audio", "Messenger-Sprache", "Messenger Voz",
+     "Messenger Suara", "Messenger Аудио", "Messenger 语音", "Messenger 音声", "Messenger 음성"},
+    {"incomingVoice",
+     "Incoming voice call", "Cuộc gọi thoại đến", "Llamada de voz entrante", "Appel vocal entrant", "Eingehender Sprachanruf", "Chamada de voz recebida",
+     "Panggilan suara masuk", "Входящий аудиозвонок", "语音来电", "音声着信", "음성 전화 수신"},
+    {"incomingVideo",
+     "Incoming video call", "Cuộc gọi video đến", "Videollamada entrante", "Appel vidéo entrant", "Eingehender Videoanruf", "Chamada de vídeo recebida",
+     "Panggilan video masuk", "Входящий видеозвонок", "视频来电", "ビデオ着信", "영상 통화 수신"},
+    {"incomingShort",
+     "Incoming", "Cuộc gọi đến", "Entrante", "Entrant", "Eingehend", "Recebida",
+     "Masuk", "Входящий", "来电", "着信中", "수신 중"},
+    {"calling",
+     "Calling...", "Đang gọi...", "Llamando...", "Appel...", "Wird angerufen...", "Chamando...",
+     "Memanggil...", "Вызов...", "正在呼叫...", "発信中...", "발신 중..."},
+    {"ringing",
+     "Ringing...", "Đang đổ chuông...", "Sonando...", "Ça sonne...", "Es klingelt...", "Chamando...",
+     "Berdering...", "Гудки...", "响铃中...", "呼び出し中...", "벨 울리는 중..."},
+    {"connectingCallEllipsis",
+     "Connecting...", "Đang kết nối...", "Conectando...", "Connexion...", "Verbindet...", "Conectando...",
+     "Menghubungkan...", "Соединение...", "连接中...", "接続中...", "연결 중..."},
+    {"inCallPrefix",
+     "In call · ", "Đang gọi · ", "En llamada · ", "En appel · ", "Im Gespräch · ", "Em chamada · ",
+     "Dalam panggilan · ", "Разговор · ", "通话中 · ", "通話中 · ", "통화 중 · "},
+    {"decline",
+     "Decline", "Từ chối", "Rechazar", "Refuser", "Ablehnen", "Recusar",
+     "Tolak", "Отклонить", "拒绝", "拒否", "거절"},
+    {"answer",
+     "Answer", "Trả lời", "Contestar", "Répondre", "Annehmen", "Atender",
+     "Jawab", "Ответить", "接听", "応答", "응답"},
+    {"muteMic",
+     "Mute", "Tắt mic", "Silenciar", "Muet", "Stumm", "Mudo",
+     "Bisukan", "Микр. выкл", "静音", "ミュート", "음소거"},
+    {"unmuteMic",
+     "Unmute", "Bật mic", "Activar", "Son", "Ton an", "Com som",
+     "Bunyikan", "Микр. вкл", "取消静音", "解除", "음소거 해제"},
+    {"speakerOn",
+     "Speaker", "Loa ngoài", "Altavoz", "Haut-parleur", "Lautspr.", "Viva-voz",
+     "Speaker", "Громкая", "扬声器", "スピーカー", "스피커"},
+    {"earpiece",
+     "Earpiece", "Loa trong", "Auricular", "Écouteur", "Hörer", "Fone",
+     "Earpiece", "Телефон", "听筒", "受話口", "수화기"},
+    {"endCall",
+     "End", "Kết thúc", "Colgar", "Raccrocher", "Beenden", "Encerrar",
+     "Akhiri", "Сброс", "挂断", "終了", "종료"},
+    {"tapToReturnCall",
+     "Tap to return", "Chạm để quay lại", "Toca para volver", "Touchez pour revenir", "Tippen zum Zurückkehren", "Toque para voltar",
+     "Ketuk untuk kembali", "Нажмите, чтобы вернуться", "点击返回通话", "タップして戻る", "탭하여 돌아가기"},
 
     // AppCover
-    m.insert("allCaughtUp", vi ? QString::fromUtf8("Đã đọc hết") : "All caught up");
-    m.insert("unreadOne", vi ? QString::fromUtf8("tin nhắn chưa đọc") : "unread message");
-    m.insert("unreadMany", vi ? QString::fromUtf8("tin nhắn chưa đọc") : "unread messages");
-    m.insert("noUnreadChats", vi ? QString::fromUtf8("Không có tin chưa đọc") : "No unread chats");
+    {"allCaughtUp",
+     "All caught up", "Đã đọc hết", "Todo al día", "Tout est lu", "Alles gelesen", "Tudo em dia",
+     "Semua terbaca", "Всё прочитано", "已全部阅读", "すべて既読", "모두 확인함"},
+    {"unreadOne",
+     "unread message", "tin nhắn chưa đọc", "mensaje sin leer", "message non lu", "ungelesene Nachricht", "mensagem não lida",
+     "pesan belum dibaca", "непрочитанное", "条未读消息", "件の未読", "개의 읽지 않은 메시지"},
+    {"unreadMany",
+     "unread messages", "tin nhắn chưa đọc", "mensajes sin leer", "messages non lus", "ungelesene Nachrichten", "mensagens não lidas",
+     "pesan belum dibaca", "непрочитанных", "条未读消息", "件の未読", "개의 읽지 않은 메시지"},
+    {"noUnreadChats",
+     "No unread chats", "Không có tin chưa đọc", "Sin chats pendientes", "Aucune discussion non lue", "Keine ungelesenen Chats", "Sem conversas não lidas",
+     "Tidak ada obrolan belum dibaca", "Нет непрочитанных", "无未读对话", "未読チャットなし", "읽지 않은 채팅 없음"}
+};
 
+const char *pickLangStr(const LangEntry &e, const QString &code)
+{
+    if (code == "vi") return e.vi;
+    if (code == "es") return e.es;
+    if (code == "fr") return e.fr;
+    if (code == "de") return e.de;
+    if (code == "pt") return e.pt;
+    if (code == "id") return e.id;
+    if (code == "ru") return e.ru;
+    if (code == "zh") return e.zh;
+    if (code == "ja") return e.ja;
+    if (code == "ko") return e.ko;
+    return e.en;
+}
+
+} // namespace
+
+QString normalizeLanguageCode(const QString &raw)
+{
+    const QString s = raw.trimmed().toLower();
+    static const char *const kCodes[] = {"vi", "es", "fr", "de", "pt", "id", "ru", "zh", "ja", "ko"};
+    for (unsigned i = 0; i < sizeof(kCodes) / sizeof(kCodes[0]); ++i) {
+        const QString c = QLatin1String(kCodes[i]);
+        if (s == c || s.startsWith(c + "_") || s.startsWith(c + "-")) {
+            return c;
+        }
+    }
+    return "en";
+}
+
+QVariantMap buildI18nMap(const QString &lang)
+{
+    const QString code = normalizeLanguageCode(lang);
+    QVariantMap m;
+    const unsigned count = sizeof(kEntries) / sizeof(kEntries[0]);
+    for (unsigned i = 0; i < count; ++i) {
+        const char *val = pickLangStr(kEntries[i], code);
+        if (!val || !val[0]) {
+            val = kEntries[i].en;
+        }
+        m.insert(QLatin1String(kEntries[i].key), QString::fromUtf8(val));
+    }
     return m;
 }

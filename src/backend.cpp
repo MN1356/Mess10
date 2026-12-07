@@ -130,10 +130,8 @@ Backend::Backend(QObject *parent)
 
     m_lightMode = settings.value("ui/lightMode", false).toBool();
     m_compactMode = settings.value("ui/compactMode", false).toBool();
-    m_language = settings.value("ui/language").toString();
-    if (m_language != "vi" && m_language != "en") {
-        m_language = QLocale::system().name().startsWith("vi") ? "vi" : "en";
-    }
+    const QString savedLang = settings.value("ui/language").toString();
+    m_language = normalizeLanguageCode(savedLang.isEmpty() ? QLocale::system().name() : savedLang);
     m_i18n = buildI18nMap(m_language);
     m_mutedThreads = QSet<QString>::fromList(settings.value("ui/mutedThreads").toStringList());
     if (m_lightMode) {
@@ -556,7 +554,7 @@ QVariantMap Backend::i18n() const
 
 void Backend::setLanguage(const QString &lang)
 {
-    const QString norm = (lang == "vi") ? "vi" : "en";
+    const QString norm = normalizeLanguageCode(lang);
     if (m_language == norm) {
         return;
     }
