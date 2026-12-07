@@ -85,6 +85,11 @@ Sheet {
                                 selected: backend.language == "pt"
                             }
                             Option {
+                                text: "Polski"
+                                value: "pl"
+                                selected: backend.language == "pl"
+                            }
+                            Option {
                                 text: "Bahasa Indonesia"
                                 value: "id"
                                 selected: backend.language == "id"
