@@ -40,6 +40,7 @@ private:
     QString m_headline;
     bool m_installed;
     bool m_busy;
+    bool m_closingAll;
     QProcess m_process;
 };
 

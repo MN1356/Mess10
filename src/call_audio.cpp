@@ -256,9 +256,11 @@ bool openCaptureAndPlayback(
             return false;
         }
     }
-    if (!openPcmDevice(false, speaker, kOpusRate, 12, playPcm, playAm, playRate, playVoices, playFrag)) {
-        closePcm(capPcm, capAm, true);
-        return false;
+    if (!openPcmDevice(false, speaker, kCaptureNativeRate, 12, playPcm, playAm, playRate, playVoices, playFrag)) {
+        if (!openPcmDevice(false, speaker, kOpusRate, 12, playPcm, playAm, playRate, playVoices, playFrag)) {
+            closePcm(capPcm, capAm, true);
+            return false;
+        }
     }
     return true;
 }
@@ -778,7 +780,7 @@ void CallAudioPlayer::run()
         snd_pcm_channel_status_t initPlaySt;
         std::memset(&initPlaySt, 0, sizeof(initPlaySt));
         initPlaySt.channel = SND_PCM_CHANNEL_PLAYBACK;
-        bool initStOk = (snd_pcm_plugin_status(playPcm, &initPlaySt) >= 0);
+        snd_pcm_plugin_status(playPcm, &initPlaySt);
         qint64 playQueuedUntilUs = monotonicUs();
         bool playNeedsPriming = true;
         int playEagainStreak = 0;
@@ -852,7 +854,7 @@ void CallAudioPlayer::run()
                 }
                 std::memset(&initPlaySt, 0, sizeof(initPlaySt));
                 initPlaySt.channel = SND_PCM_CHANNEL_PLAYBACK;
-                initStOk = (snd_pcm_plugin_status(playPcm, &initPlaySt) >= 0);
+                snd_pcm_plugin_status(playPcm, &initPlaySt);
                 playQueuedUntilUs = monotonicUs();
                 playNeedsPriming = true;
                 playEagainStreak = 0;

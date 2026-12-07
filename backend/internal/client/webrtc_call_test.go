@@ -53,7 +53,7 @@ func TestMatchSDPICEParams(t *testing.T) {
 
 func TestMergeRemoteSDPUpdateAndPionRenegotiation(t *testing.T) {
 	m := &Manager{}
-	pc, _, _, _, err := m.createOfferPeerConnection(nil, "stream-1", nil, nil, nil)
+	pc, _, _, _, _, _, err := m.createOfferPeerConnection(nil, "stream-1", nil, nil, nil, false)
 	if err != nil {
 		t.Fatalf("createOfferPeerConnection: %v", err)
 	}
@@ -253,5 +253,49 @@ func TestExtractH264NALsSTAPAAndFUA(t *testing.T) {
 	}
 	if len(nals[3]) != 4 || nals[3][0] != 0x41 || nals[3][3] != 0x33 {
 		t.Fatalf("unexpected FU-A reassembled NAL: %x", nals[3])
+	}
+}
+
+func TestPacketizeH264NALsPreservesStartCodesInCiphertext(t *testing.T) {
+	nal := make([]byte, 3000)
+	nal[0] = 0x61
+	nal[1] = 0xe0
+	for i := 2; i < len(nal); i++ {
+		nal[i] = byte((i*37 + 13) & 0xff)
+	}
+	copy(nal[400:403], []byte{0x00, 0x00, 0x01})
+	copy(nal[1500:1504], []byte{0x00, 0x00, 0x00, 0x01})
+	copy(nal[2400:2403], []byte{0x00, 0x00, 0x01})
+
+	pkts := packetizeH264NALsToRTP([][]byte{nal}, 1180)
+	if len(pkts) != 3 {
+		t.Fatalf("expected 3 FU-A packets, got %d", len(pkts))
+	}
+	outNALs := extractH264NALs(pkts)
+	if len(outNALs) != 1 {
+		t.Fatalf("expected 1 reassembled NAL (must not split on embedded start codes), got %d", len(outNALs))
+	}
+	if len(outNALs[0]) != len(nal) {
+		t.Fatalf("reassembled len = %d, want %d", len(outNALs[0]), len(nal))
+	}
+	for i := range nal {
+		if outNALs[0][i] != nal[i] {
+			t.Fatalf("byte %d mismatch: got 0x%02x want 0x%02x", i, outNALs[0][i], nal[i])
+		}
+	}
+}
+
+func TestContainsH264IDR(t *testing.T) {
+	idrAU := []byte{
+		0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xe0,
+		0x00, 0x00, 0x00, 0x01, 0x68, 0xce,
+		0x00, 0x00, 0x00, 0x01, 0x65, 0xb8, 0x00,
+	}
+	if !containsH264IDR(idrAU) {
+		t.Fatalf("expected true for IDR access unit")
+	}
+	pAU := []byte{0x00, 0x00, 0x00, 0x01, 0x61, 0xe0, 0x11, 0x22}
+	if containsH264IDR(pAU) {
+		t.Fatalf("expected false for P-frame access unit")
 	}
 }

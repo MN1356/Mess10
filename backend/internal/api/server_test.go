@@ -275,13 +275,19 @@ func (f *fakeService) RestoreHistoryPIN(_ context.Context, pin string) error {
 	f.status.HistoryStatus = "enrolled"
 	return nil
 }
-func (f *fakeService) StartCall(_ context.Context, threadID int64) (*client.CallEvent, error) {
-	return &client.CallEvent{State: "calling", Direction: "outgoing", CallType: "voice", CallerID: "42"}, nil
+func (f *fakeService) StartCall(_ context.Context, threadID int64, callType string) (*client.CallEvent, error) {
+	if callType != "video" {
+		callType = "voice"
+	}
+	return &client.CallEvent{State: "calling", Direction: "outgoing", CallType: callType, CallerID: "42"}, nil
 }
 func (f *fakeService) AcceptCall(_ context.Context) (*client.CallEvent, error) {
 	return &client.CallEvent{State: "connected", CallType: "voice"}, nil
 }
 func (f *fakeService) HangupCall(_ context.Context) error { return nil }
+func (f *fakeService) SetCallMediaState(_ context.Context, _, _ *bool) error {
+	return nil
+}
 func (f *fakeService) StreamCallAudioRx(_ context.Context, _ io.Writer, _ func()) error {
 	return nil
 }
@@ -289,6 +295,9 @@ func (f *fakeService) StreamCallVideoRx(_ context.Context, _ io.Writer, _ func()
 	return nil
 }
 func (f *fakeService) WriteCallAudioTx(_ context.Context, _ io.Reader) error {
+	return nil
+}
+func (f *fakeService) WriteCallVideoTx(_ context.Context, _ io.Reader) error {
 	return nil
 }
 func (f *fakeService) Logs() string { return "ok-logs" }

@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"encoding/hex"
+	"sync/atomic"
 	"testing"
 )
 
@@ -183,5 +184,88 @@ func TestSFrameDecryptWithPrefixAndRBSP(t *testing.T) {
 	dec79, kid79, ctr79, err := ring.decryptFrameAdvanced(pkt79, 2, sframeTagLen, 4, false)
 	if err != nil || kid79 != 1 || ctr79 != 79 || !bytes.Equal(dec79, append(append([]byte{}, prefix79...), plainBody...)) {
 		t.Fatalf("aadMode=4 failed: err=%v kid=%d ctr=%d dec=%x", err, kid79, ctr79, dec79)
+	}
+
+	// Verify multi-NAL access-unit AAD (SPS + PPS + 65 b8 IDR header) with trailerFirst=true.
+	sps := []byte{0x67, 0x42, 0xe0, 0x1f}
+	pps := []byte{0x68, 0xce, 0x3c, 0x80}
+	idrPrefix := []byte{0x65, 0xb8}
+	trailer80 := buildSFrameTrailer(1, 80)
+	enc80, err := ring.EncryptFrame(plainBody, 1, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct80 := enc80[:len(plainBody)]
+	aadPrefix80 := []byte{0x00, 0x00, 0x01}
+	aadPrefix80 = append(aadPrefix80, sps...)
+	aadPrefix80 = append(aadPrefix80, 0x00, 0x00, 0x01)
+	aadPrefix80 = append(aadPrefix80, pps...)
+	aadPrefix80 = append(aadPrefix80, 0x00, 0x00, 0x01)
+	aadPrefix80 = append(aadPrefix80, idrPrefix...)
+	aad80 := append(append([]byte{}, trailer80...), aadPrefix80...)
+	nonce80 := sframeNonce(entry.salt, 80)
+	tag80 := gcmTag(entry.blk, nonce80[:], aad80, ct80)
+	pkt80 := append(append(append(append([]byte{}, idrPrefix...), ct80...), tag80[:sframeTagLen]...), trailer80...)
+	dec80, kid80, ctr80, err := ring.decryptFrameWithPrefixAAD(pkt80, 2, sframeTagLen, aadPrefix80, true, false)
+	if err != nil || kid80 != 1 || ctr80 != 80 || !bytes.Equal(dec80, append(append([]byte{}, idrPrefix...), plainBody...)) {
+		t.Fatalf("decryptFrameWithPrefixAAD AU failed: err=%v kid=%d ctr=%d dec=%x", err, kid80, ctr80, dec80)
+	}
+}
+
+func TestEncryptDecryptAnnexBVideoAccessUnit(t *testing.T) {
+	chainKey, err := hex.DecodeString("a685673b5cef5b0f6fb976eac416918f5492ff401665f8fe82d03c3389457f3f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := newSFrameKeyRing()
+	rx := newSFrameKeyRing()
+	if err := tx.SetChainKey(1, chainKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := rx.SetChainKey(1, chainKey); err != nil {
+		t.Fatal(err)
+	}
+
+	var seq atomic.Uint64
+	nextCtr := func() uint64 { return seq.Add(1) }
+
+	rawIDR := []byte{
+		0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xe0, 0x1f,
+		0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x3c, 0x80,
+		0x00, 0x00, 0x00, 0x01, 0x65, 0xb8, 0x10, 0x20, 0x30, 0x40, 0x50,
+	}
+	encIDR, err := encryptAnnexBVideoAccessUnit(tx, 1, nextCtr, rawIDR)
+	if err != nil || seq.Load() != 1 {
+		t.Fatalf("encryptAnnexBVideoAccessUnit IDR failed: err=%v ctr=%d", err, seq.Load())
+	}
+	decNALs := splitAnnexBNALs(encIDR)
+	if len(decNALs) != 3 {
+		t.Fatalf("expected 3 NALs, got %d", len(decNALs))
+	}
+	var preNALs [][]byte
+	for i, n := range decNALs {
+		plain, _, ok := decryptMetaVideoNAL(rx, n, preNALs)
+		if !ok {
+			t.Fatalf("decryptMetaVideoNAL failed at idx=%d (%x)", i, n)
+		}
+		if nt := plain[0] & 0x1f; nt == 7 || nt == 8 {
+			preNALs = append(preNALs, plain)
+		} else if !bytes.Equal(plain, []byte{0x65, 0xb8, 0x10, 0x20, 0x30, 0x40, 0x50}) {
+			t.Fatalf("IDR payload mismatch: got %x", plain)
+		}
+	}
+
+	rawP := []byte{0x00, 0x00, 0x00, 0x01, 0x61, 0xe0, 0x01, 0x02, 0x03, 0x04}
+	encP, err := encryptAnnexBVideoAccessUnit(tx, 1, nextCtr, rawP)
+	if err != nil || seq.Load() != 2 {
+		t.Fatalf("encryptAnnexBVideoAccessUnit P failed: err=%v ctr=%d", err, seq.Load())
+	}
+	pNALs := splitAnnexBNALs(encP)
+	if len(pNALs) != 1 {
+		t.Fatalf("expected 1 P-NAL, got %d", len(pNALs))
+	}
+	plainP, _, ok := decryptMetaVideoNAL(rx, pNALs[0], nil)
+	if !ok || !bytes.Equal(plainP, []byte{0x61, 0xe0, 0x01, 0x02, 0x03, 0x04}) {
+		t.Fatalf("P-frame round-trip mismatch: ok=%v got=%x", ok, plainP)
 	}
 }

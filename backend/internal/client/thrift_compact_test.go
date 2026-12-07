@@ -236,4 +236,26 @@ func TestEncodeJoinRequest(t *testing.T) {
 	if decodedCS.BodyType != 11 || decodedCS.ConferenceVersion != 7 || decodedCS.ParticipantStates["615970"] != 8 {
 		t.Fatalf("unexpected decoded ConferenceStateRequest: %+v", decodedCS)
 	}
+
+	cmuPayload := EncodeClientMediaUpdateRequest(
+		"ROOM:1",
+		"srv-info",
+		"999",
+		"4218787900",
+		"100035075741594",
+		9,
+		1,
+		2,
+		"track-audio",
+		true,
+		"track-video",
+		false,
+	)
+	decodedCMU, err := DecodeSignalingMessage(cmuPayload)
+	if err != nil {
+		t.Fatalf("decode ClientMediaUpdateRequest: %v", err)
+	}
+	if decodedCMU.Header.Type != 9 || decodedCMU.BodyType != 15 {
+		t.Fatalf("unexpected ClientMediaUpdateRequest header=%d body=%d", decodedCMU.Header.Type, decodedCMU.BodyType)
+	}
 }

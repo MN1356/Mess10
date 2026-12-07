@@ -72,11 +72,14 @@ class Backend : public QObject
     Q_PROPERTY(QString callCallerAvatarUrl READ callCallerAvatarUrl NOTIFY callChanged)
     Q_PROPERTY(QString callType READ callType NOTIFY callChanged)
     Q_PROPERTY(bool callMuted READ callMuted NOTIFY callChanged)
+    Q_PROPERTY(bool callCameraEnabled READ callCameraEnabled NOTIFY callChanged)
     Q_PROPERTY(bool callSpeaker READ callSpeaker NOTIFY callChanged)
     Q_PROPERTY(QString callDurationText READ callDurationText NOTIFY callChanged)
     Q_PROPERTY(bool callMinimized READ callMinimized WRITE setCallMinimized NOTIFY callChanged)
     Q_PROPERTY(bb::cascades::Image remoteVideoImage READ remoteVideoImage NOTIFY remoteVideoChanged)
     Q_PROPERTY(bool hasRemoteVideo READ hasRemoteVideo NOTIFY remoteVideoChanged)
+    Q_PROPERTY(bb::cascades::Image localVideoImage READ localVideoImage NOTIFY localVideoChanged)
+    Q_PROPERTY(bool hasLocalVideo READ hasLocalVideo NOTIFY localVideoChanged)
     Q_PROPERTY(bool lightMode READ lightMode WRITE setLightMode NOTIFY themeChanged)
     Q_PROPERTY(bool compactMode READ compactMode WRITE setCompactMode NOTIFY compactModeChanged)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
@@ -164,11 +167,14 @@ public:
     QString callCallerAvatarUrl() const;
     QString callType() const;
     bool callMuted() const;
+    bool callCameraEnabled() const;
     bool callSpeaker() const;
     QString callDurationText() const;
     bool callMinimized() const;
     bb::cascades::Image remoteVideoImage() const;
     bool hasRemoteVideo() const;
+    bb::cascades::Image localVideoImage() const;
+    bool hasLocalVideo() const;
     bool lightMode() const;
     bool compactMode() const;
     QString language() const;
@@ -235,11 +241,14 @@ public:
     Q_INVOKABLE void unsendMessage(const QString &msgId);
     Q_INVOKABLE void notifyTyping(bool hasText);
     Q_INVOKABLE void reactMessage(const QString &messageId, const QString &emoji);
-    Q_INVOKABLE void startCall();
+    Q_INVOKABLE void startCall(const QString &callType = QString("voice"));
     Q_INVOKABLE void acceptCall();
     Q_INVOKABLE void hangupCall();
     Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void toggleCamera();
+    Q_INVOKABLE void upgradeToVideoCall();
     Q_INVOKABLE void toggleSpeaker();
+    Q_INVOKABLE void switchCallCamera();
     Q_INVOKABLE void setCallMinimized(bool minimized);
     Q_INVOKABLE void setLightMode(bool on);
     Q_INVOKABLE void toggleLightMode();
@@ -274,6 +283,7 @@ Q_SIGNALS:
     void logsChanged();
     void callChanged();
     void remoteVideoChanged();
+    void localVideoChanged();
     void themeChanged();
     void compactModeChanged();
     void languageChanged();
@@ -321,6 +331,7 @@ private Q_SLOTS:
     void onIncomingCallDialogFinished(bb::platform::NotificationResult::Type result);
     void onVoiceTick();
     void onRemoteVideoFrameReady();
+    void onLocalVideoFrameReady();
 
 public:
     void onGeoFix(double lat, double lon);
@@ -374,7 +385,10 @@ private:
     QString m_callType;
     bb::cascades::Image m_remoteVideoImage;
     bool m_hasRemoteVideo;
+    bb::cascades::Image m_localVideoImage;
+    bool m_hasLocalVideo;
     bool m_callMuted;
+    bool m_callCameraEnabled;
     bool m_callSpeaker;
     bool m_callMinimized;
     int m_callSeconds;

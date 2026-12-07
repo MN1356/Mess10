@@ -579,7 +579,9 @@ Sheet {
                             bottomMargin: 0
                             textStyle {
                                 base: SystemDefaults.TextStyles.SmallText
-                                color: Color.create(backend.secondaryText)
+                                color: (!memoryPatch.busy && memoryPatch.headline.length == 0 && memoryPatch.installed)
+                                    ? Color.create("#22C55E")
+                                    : Color.create(backend.secondaryText)
                             }
                         }
                     }

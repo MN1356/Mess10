@@ -1,4 +1,4 @@
-# Messenger10
+# MessengerX
 
 Native BlackBerry 10 (Cascades / Qt 4.8) client for Facebook Messenger, powered by an embedded Go (`messagix` + `whatsmeow`) daemon running natively on QNX ARMv7.
 
@@ -6,12 +6,12 @@ Native BlackBerry 10 (Cascades / Qt 4.8) client for Facebook Messenger, powered 
 - **Native Cascades UI**: tuned for 1:1 (Q10 / Classic / Passport) and 16:9 BB10 screens, with Dark OLED, Light Mode, Compact Mode, Account card, About sheet, and multi-language support.
 - **Standard & E2EE chats**: text, replies, long-press floating reactions (plus full emote picker), OpenGraph link previews, unsend, typing indicators, online/last-active presence, and 6-digit PIN E2EE history restore.
 - **Rich media**: photos, videos, audio, documents & ZIP archives (up to 25 MB), native Camera capture (`sys.camera.card`), Ogg/Opus voice notes, and GPS location sharing.
-- **Voice & Video calls**: E2EE WebRTC/SFrame audio via QNX ALSA + Opus/SpeexDSP, and remote H.264 video decoding (`libq10video.so`).
-- **BlackBerry 10 integration**: native BlackBerry Hub UDS account, Headless background service, Active Frame (`SceneCover`), and `bb.action.SHARE` invoke target.
+- **Voice & Video calls**: outgoing & incoming E2EE WebRTC/SFrame calls with QNX ALSA 48 kHz + Opus/SpeexDSP audio, bidirectional H.264 video (`libcamapi` hardware encoder + `libq10video.so` decoder), mid-call voice-to-video upgrade, camera on/off + front/rear switch, and swappable PiP preview.
+- **BlackBerry 10 integration**: native BlackBerry Hub UDS account, Headless background service (with 128 MB root memory patch installer), Active Frame (`SceneCover`), and `bb.action.SHARE` invoke target.
 
 ## Project Structure
 ```text
-Messenger10/
+MessengerX/
 ├── assets/              # Cascades QML screens and native BB10 icon pack
 ├── src/                 # C++ Cascades UI, Hub UDS, voice recorder, audio & video bridges
 ├── res_hub/             # Public 81x81 BlackBerry Hub icons

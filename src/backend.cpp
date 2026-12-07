@@ -36,9 +36,42 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <arpa/inet.h>
 #include <cstring>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
+
+static void sendSyncLoopbackHangup()
+{
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return;
+    }
+    struct timeval tv;
+    tv.tv_sec = 0;
+    tv.tv_usec = 800000;
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr;
+    std::memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(18080);
+    addr.sin_addr.s_addr = ::inet_addr("127.0.0.1");
+    if (::connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == 0) {
+        static const char kReq[] =
+            "POST /call/hangup HTTP/1.0\r\n"
+            "Host: 127.0.0.1:18080\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: 2\r\n\r\n{}";
+        ::send(fd, kReq, sizeof(kReq) - 1, 0);
+        char buf[256];
+        ::recv(fd, buf, sizeof(buf), 0);
+    }
+    ::close(fd);
+}
 
 static QString toFileUri(const QString &path);
 
@@ -60,7 +93,9 @@ Backend::Backend(QObject *parent)
     , m_callNotifAcceptBtn(0)
     , m_callNotifDeclineBtn(0)
     , m_hasRemoteVideo(false)
+    , m_hasLocalVideo(false)
     , m_callMuted(false)
+    , m_callCameraEnabled(true)
     , m_callSpeaker(false)
     , m_callMinimized(false)
     , m_callSeconds(0)
@@ -115,7 +150,7 @@ Backend::Backend(QObject *parent)
     connect(m_daemon, SIGNAL(error(QProcess::ProcessError)), this, SLOT(onDaemonError(QProcess::ProcessError)));
     connect(m_daemon, SIGNAL(finished(int, QProcess::ExitStatus)), this, SLOT(onDaemonFinished(int, QProcess::ExitStatus)));
 
-    m_healthTimer->setInterval(300);
+    m_healthTimer->setInterval(120);
     connect(m_healthTimer, SIGNAL(timeout()), this, SLOT(probeHealth()));
 
     m_callDurationTimer->setInterval(1000);
@@ -166,6 +201,7 @@ Backend::Backend(QObject *parent)
     connect(m_invoke, SIGNAL(childCardDone(const bb::system::CardDoneMessage &)), this, SLOT(onChildCardDone(const bb::system::CardDoneMessage &)));
     m_hub->init();
     connect(m_callVideo, SIGNAL(frameReady()), this, SLOT(onRemoteVideoFrameReady()));
+    connect(m_callVideo, SIGNAL(localFrameReady()), this, SLOT(onLocalVideoFrameReady()));
 
     acquireUiForegroundLock();
     invokeHeadlessStart();
@@ -189,6 +225,10 @@ void Backend::shutdown()
     dismissIncomingCallDialog();
     cancelVoiceRecord();
     stopCallMedia();
+    if (!m_callState.isEmpty()) {
+        sendSyncLoopbackHangup();
+        m_callState.clear();
+    }
     if (m_eventsReply) {
         m_eventsReply->abort();
         m_eventsReply = 0;
@@ -488,10 +528,13 @@ QString Backend::callCallerName() const { return m_callCallerName; }
 QString Backend::callCallerAvatarUrl() const { return m_callCallerAvatarUrl; }
 QString Backend::callType() const { return m_callType; }
 bool Backend::callMuted() const { return m_callMuted; }
+bool Backend::callCameraEnabled() const { return m_callCameraEnabled; }
 bool Backend::callSpeaker() const { return m_callSpeaker; }
 bool Backend::callMinimized() const { return m_callMinimized; }
 bb::cascades::Image Backend::remoteVideoImage() const { return m_remoteVideoImage; }
 bool Backend::hasRemoteVideo() const { return m_hasRemoteVideo; }
+bb::cascades::Image Backend::localVideoImage() const { return m_localVideoImage; }
+bool Backend::hasLocalVideo() const { return m_hasLocalVideo; }
 bool Backend::lightMode() const { return m_lightMode; }
 QString Backend::pageBg() const { return m_lightMode ? QString("#FFFFFF") : m_darkPageBg; }
 QString Backend::surfaceBg() const { return m_lightMode ? QString("#F0F2F5") : QString("#111216"); }
@@ -695,7 +738,7 @@ void Backend::onHealthFinished()
     if (!v.isValid() || v.type() != QVariant::Map) {
         if (!m_daemonReady) {
             ++m_healthMissCount;
-            if (m_healthMissCount == 12 && m_daemon && m_daemon->state() == QProcess::NotRunning) {
+            if (m_healthMissCount == 10 && m_daemon && m_daemon->state() == QProcess::NotRunning) {
                 qWarning() << "Headless daemon did not respond; starting local fallback daemon";
                 startDaemon();
             }
@@ -1831,12 +1874,14 @@ void Backend::onReactFinished()
     }
 }
 
-void Backend::startCall()
+void Backend::startCall(const QString &callType)
 {
     if (m_activeThreadId.isEmpty() || !m_activeThreadCanCall || callActive()) {
         return;
     }
+    const QString ct = (callType.trimmed().toLower() == "video") ? QString("video") : QString("voice");
     m_callMuted = false;
+    m_callCameraEnabled = true;
     m_callSpeaker = false;
     m_callMinimized = false;
     m_callSeconds = 0;
@@ -1846,11 +1891,15 @@ void Backend::startCall()
     m_callState = "calling";
     m_callCallerName = m_activeThreadName;
     m_callCallerAvatarUrl = m_activeThreadAvatarUrl;
-    m_callType = "voice";
+    m_callType = ct;
     emit callChanged();
+    if (ct == "video") {
+        m_callVideo->startPreview();
+    }
 
     QVariantMap body;
     body.insert("thread_id", m_activeThreadId);
+    body.insert("call_type", ct);
     QNetworkReply *reply = postJson("/call/start", body);
     connect(reply, SIGNAL(finished()), this, SLOT(onStartCallFinished()));
 }
@@ -1888,6 +1937,7 @@ void Backend::acceptCall()
 {
     dismissIncomingCallDialog();
     m_callMuted = false;
+    m_callCameraEnabled = true;
     m_callSpeaker = false;
     m_callMinimized = false;
     m_callSeconds = 0;
@@ -1958,6 +2008,7 @@ void Backend::hangupCall()
     m_callDurationTimer->stop();
     m_callSeconds = 0;
     m_callMuted = false;
+    m_callCameraEnabled = true;
     m_callSpeaker = false;
     m_callMinimized = false;
     m_callAudio->setMuted(false);
@@ -2000,6 +2051,30 @@ void Backend::stopCallMedia()
         m_hasRemoteVideo = false;
         emit remoteVideoChanged();
     }
+    if (m_hasLocalVideo || !m_localVideoImage.isNull()) {
+        m_localVideoImage = bb::cascades::Image();
+        m_hasLocalVideo = false;
+        emit localVideoChanged();
+    }
+}
+
+static bb::cascades::Image makeCallImageFromRgbx(const QByteArray &rgbx, int width, int height)
+{
+    if (width <= 0 || height <= 0 || width > 1280 || height > 720) {
+        return bb::cascades::Image();
+    }
+    const int rowBytes = width * 4;
+    if (rgbx.size() != rowBytes * height) {
+        return bb::cascades::Image();
+    }
+    bb::ImageData imgData(bb::PixelFormat::RGBX, width, height);
+    unsigned char *dst = imgData.pixels();
+    const int stride = imgData.bytesPerLine();
+    const char *src = rgbx.constData();
+    for (int y = 0; y < height; ++y) {
+        std::memcpy(dst + y * stride, src + y * rowBytes, static_cast<size_t>(rowBytes));
+    }
+    return bb::cascades::Image(imgData);
 }
 
 void Backend::onRemoteVideoFrameReady()
@@ -2013,23 +2088,38 @@ void Backend::onRemoteVideoFrameReady()
     if (!m_callVideo->takeLatestFrame(rgbx, width, height)) {
         return;
     }
-    if (width <= 0 || height <= 0 || width > 1280 || height > 720) {
+    bb::cascades::Image img = makeCallImageFromRgbx(rgbx, width, height);
+    if (!img.isNull()) {
+        m_remoteVideoImage = img;
+        m_hasRemoteVideo = true;
+        emit remoteVideoChanged();
+    }
+}
+
+void Backend::onLocalVideoFrameReady()
+{
+    if (!m_callVideo || !m_callCameraEnabled) {
         return;
     }
-    const int rowBytes = width * 4;
-    if (rgbx.size() != rowBytes * height) {
+    QByteArray rgbx;
+    int width = 0;
+    int height = 0;
+    if (!m_callVideo->takeLatestLocalFrame(rgbx, width, height)) {
         return;
     }
-    bb::ImageData imgData(bb::PixelFormat::RGBX, width, height);
-    unsigned char *dst = imgData.pixels();
-    const int stride = imgData.bytesPerLine();
-    const char *src = rgbx.constData();
-    for (int y = 0; y < height; ++y) {
-        std::memcpy(dst + y * stride, src + y * rowBytes, static_cast<size_t>(rowBytes));
+    bb::cascades::Image img = makeCallImageFromRgbx(rgbx, width, height);
+    if (!img.isNull()) {
+        m_localVideoImage = img;
+        m_hasLocalVideo = true;
+        emit localVideoChanged();
     }
-    m_remoteVideoImage = bb::cascades::Image(imgData);
-    m_hasRemoteVideo = !m_remoteVideoImage.isNull();
-    emit remoteVideoChanged();
+}
+
+void Backend::switchCallCamera()
+{
+    if (m_callVideo) {
+        m_callVideo->switchCamera();
+    }
 }
 
 void Backend::toggleMute()
@@ -2037,6 +2127,45 @@ void Backend::toggleMute()
     m_callMuted = !m_callMuted;
     m_callAudio->setMuted(m_callMuted);
     emit callChanged();
+    QVariantMap body;
+    body.insert("audio_enabled", !m_callMuted);
+    QNetworkReply *reply = postJson("/call/media", body);
+    connect(reply, SIGNAL(finished()), reply, SLOT(deleteLater()));
+}
+
+void Backend::toggleCamera()
+{
+    m_callCameraEnabled = !m_callCameraEnabled;
+    if (m_callVideo) {
+        m_callVideo->setCameraEnabled(m_callCameraEnabled);
+    }
+    if (!m_callCameraEnabled && (m_hasLocalVideo || !m_localVideoImage.isNull())) {
+        m_hasLocalVideo = false;
+        m_localVideoImage = bb::cascades::Image();
+        emit localVideoChanged();
+    }
+    emit callChanged();
+    QVariantMap body;
+    body.insert("video_enabled", m_callCameraEnabled);
+    QNetworkReply *reply = postJson("/call/media", body);
+    connect(reply, SIGNAL(finished()), reply, SLOT(deleteLater()));
+}
+
+void Backend::upgradeToVideoCall()
+{
+    if (m_callState != "connected" || m_callType == "video") {
+        return;
+    }
+    m_callType = "video";
+    m_callCameraEnabled = true;
+    emit callChanged();
+    if (m_callVideo && !m_callVideo->isRunning()) {
+        m_callVideo->startVideo("127.0.0.1", 18080);
+    }
+    QVariantMap body;
+    body.insert("video_enabled", true);
+    QNetworkReply *reply = postJson("/call/media", body);
+    connect(reply, SIGNAL(finished()), reply, SLOT(deleteLater()));
 }
 
 void Backend::toggleSpeaker()
@@ -2208,6 +2337,7 @@ void Backend::onEventsFinished()
                 m_callSeconds = 0;
                 m_callMinimized = false;
                 m_callMuted = false;
+                m_callCameraEnabled = true;
                 m_callSpeaker = false;
                 m_callAudio->setMuted(false);
                 m_callAudio->setSpeaker(false);

@@ -1249,15 +1249,27 @@ func (w *compactWriter) writeMapStringBool(fid int16, m map[string]bool) {
 }
 
 func (w *compactWriter) writeMapStringStruct(fid int16, key string, fn func(sub *compactWriter)) {
+	w.writeMapStringStructs(fid, []struct {
+		key string
+		fn  func(sub *compactWriter)
+	}{{key: key, fn: fn}})
+}
+
+func (w *compactWriter) writeMapStringStructs(fid int16, entries []struct {
+	key string
+	fn  func(sub *compactWriter)
+}) {
 	w.writeFieldHeader(fid, ctMap)
-	w.writeVarint(1)
+	w.writeVarint(uint64(len(entries)))
 	w.b = append(w.b, (ctBinary<<4)|ctStruct)
-	w.writeVarint(uint64(len(key)))
-	w.b = append(w.b, key...)
-	sub := &compactWriter{}
-	fn(sub)
-	sub.stop()
-	w.b = append(w.b, sub.b...)
+	for _, e := range entries {
+		w.writeVarint(uint64(len(e.key)))
+		w.b = append(w.b, e.key...)
+		sub := &compactWriter{}
+		e.fn(sub)
+		sub.stop()
+		w.b = append(w.b, sub.b...)
+	}
 }
 
 func (w *compactWriter) writeListStruct(fid int16, count int, fn func(idx int, sub *compactWriter)) {
@@ -1538,7 +1550,15 @@ func EncodeHangupRequest(conferenceName, serverInfoData, txID, clientSessionID, 
 
 // EncodeJoinRequest builds a Multiway JoinRequest carrying a WebRTC SDP offer.
 // When usersToRing is non-empty, it initiates an outgoing call and rings those peers.
-func EncodeJoinRequest(conferenceName, serverInfoData, txID, clientSessionID, selfUserID, peerID, trackID, sdpOffer string, seq int64, e2eeState []byte, usersToRing []string) []byte {
+func EncodeJoinRequest(conferenceName, serverInfoData, txID, clientSessionID, selfUserID, peerID, trackID, sdpOffer string, seq int64, e2eeState []byte, usersToRing []string, videoTrackID ...string) []byte {
+	vidID := ""
+	if len(videoTrackID) > 0 {
+		vidID = videoTrackID[0]
+	}
+	return encodeJoinRequestWithMedia(conferenceName, serverInfoData, txID, clientSessionID, selfUserID, peerID, trackID, sdpOffer, seq, e2eeState, usersToRing, vidID, vidID != "")
+}
+
+func encodeJoinRequestWithMedia(conferenceName, serverInfoData, txID, clientSessionID, selfUserID, peerID, trackID, sdpOffer string, seq int64, e2eeState []byte, usersToRing []string, vidID string, videoEnabled bool) []byte {
 	w := &compactWriter{}
 	writeResponseHeader(w, RTCHeader{
 		Type:            0,
@@ -1578,8 +1598,9 @@ func EncodeJoinRequest(conferenceName, serverInfoData, txID, clientSessionID, se
 		if len(usersToRing) > 0 {
 			jr.writeSetString(3, usersToRing)
 		}
-		jr.writeMapStringBool(4, map[string]bool{trackID: true})
-		jr.writeString(5, `{"AddParticipantEnabled":false,"GROUP_COWATCH":false,"MultipleVideoStreamsAllowed":false,"MW_AV_ESCALATION":false,"screen_sharing":false,"sctpSecondPc":false}`)
+		mediaStatus, trackEntries := buildMediaStatusEntries(trackID, true, vidID, videoEnabled)
+		jr.writeMapStringBool(4, mediaStatus)
+		jr.writeString(5, `{"AddParticipantEnabled":false,"GROUP_COWATCH":false,"MultipleVideoStreamsAllowed":false,"MW_AV_ESCALATION":true,"screen_sharing":false,"sctpSecondPc":false}`)
 		jr.writeListStruct(9, 1, func(_ int, dm *compactWriter) {
 			dm.writeStruct(1, func(dh *compactWriter) {
 				dh.writeString(2, "joining_context")
@@ -1592,12 +1613,7 @@ func EncodeJoinRequest(conferenceName, serverInfoData, txID, clientSessionID, se
 			})
 		})
 		jr.writeStruct(13, func(cms *compactWriter) {
-			cms.writeMapStringStruct(1, trackID, func(cti *compactWriter) {
-				cti.writeBool(1, true)
-				cti.writeI32(5, 0)
-				cti.writeI32(6, 0)
-				cti.writeI32(8, 0)
-			})
+			cms.writeMapStringStructs(1, trackEntries)
 		})
 		jr.writeStruct(15, func(sp *compactWriter) {
 			sp.writeMapStringStates(1, []syncStateEntry{
@@ -1781,6 +1797,76 @@ func EncodeE2eeKeyDataMessage(
 					gen.writeString(1, "E2eeKey")
 					gen.writeBytes(2, e2eeKeyPayload)
 				})
+			})
+		})
+	})
+	body.stop()
+	w.b = append(w.b, body.b...)
+	return EncodeSignalingWrapper(w.b)
+}
+
+func buildMediaStatusEntries(audioTrackID string, audioEnabled bool, videoTrackID string, videoEnabled bool) (map[string]bool, []struct {
+	key string
+	fn  func(sub *compactWriter)
+}) {
+	mediaStatus := make(map[string]bool)
+	var trackEntries []struct {
+		key string
+		fn  func(sub *compactWriter)
+	}
+	addTrack := func(id string, enabled bool, mediaType int32) {
+		if id == "" {
+			return
+		}
+		mediaStatus[id] = enabled
+		trackEntries = append(trackEntries, struct {
+			key string
+			fn  func(sub *compactWriter)
+		}{
+			key: id,
+			fn: func(cti *compactWriter) {
+				cti.writeBool(1, enabled)
+				cti.writeI32(5, mediaType)
+				cti.writeI32(6, 0)
+				cti.writeI32(8, 0)
+			},
+		})
+	}
+	addTrack(audioTrackID, audioEnabled, 0)
+	addTrack(videoTrackID, videoEnabled, 1)
+	return mediaStatus, trackEntries
+}
+
+// EncodeClientMediaUpdateRequest builds a Multiway ClientMediaUpdateRequest (#15) reporting track on/off state.
+func EncodeClientMediaUpdateRequest(
+	conferenceName, serverInfoData, txID, clientSessionID, selfUserID string,
+	seq, fromVer, toVer int64,
+	audioTrackID string,
+	audioEnabled bool,
+	videoTrackID string,
+	videoEnabled bool,
+) []byte {
+	w := &compactWriter{}
+	writeResponseHeader(w, RTCHeader{
+		Type:            9,
+		ConferenceName:  conferenceName,
+		TransactionID:   txID,
+		ServerInfoData:  serverInfoData,
+		Seq:             seq,
+		ClientSessionID: clientSessionID,
+		ConferenceType:  15,
+		Version:         5,
+		SenderID:        selfUserID,
+	})
+	mediaStatus, trackEntries := buildMediaStatusEntries(audioTrackID, audioEnabled, videoTrackID, videoEnabled)
+	body := &compactWriter{}
+	body.writeStruct(15, func(sub *compactWriter) {
+		sub.writeI64(1, fromVer)
+		sub.writeI64(2, toVer)
+		sub.writeListStruct(3, 1, func(_ int, cmu *compactWriter) {
+			cmu.writeMapStringBool(1, mediaStatus)
+			cmu.writeStruct(2, func(cms *compactWriter) {
+				cms.writeMapStringStructs(1, trackEntries)
 			})
 		})
 	})

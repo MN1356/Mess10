@@ -55,7 +55,7 @@ Sheet {
                             }
 
                             Label {
-                                text: "Messenger10"
+                                text: "MessengerX"
                                 topMargin: 0
                                 bottomMargin: 0
                                 textStyle {
@@ -100,6 +100,7 @@ Sheet {
 
                         ImageView {
                             imageSource: "asset:///icons/logo.png"
+                            loadEffect: ImageViewLoadEffect.None
                             scalingMethod: ScalingMethod.AspectFit
                             preferredWidth: ui.du(12)
                             preferredHeight: ui.du(12)
@@ -119,8 +120,8 @@ Sheet {
                     // Description
                     Label {
                         text: backend.language == "vi"
-                            ? "Messenger10 l\u00E0 \u1EE9ng d\u1EE5ng Messenger thu\u1EA7n C++/QML + Go cho BlackBerry 10 \u2014 h\u1ED7 tr\u1EE3 nh\u1EAFn tin th\u01B0\u1EDDng & m\u00E3 ho\u00E1 \u0111\u1EA7u cu\u1ED1i (E2EE), kh\u00F4i ph\u1EE5c l\u1ECBch s\u1EED b\u1EB1ng m\u00E3 PIN, g\u1ECDi VoIP, t\u00EDch h\u1EE3p BlackBerry Hub, ch\u1EA1y n\u1EC1n Headless v\u00E0 \u0111a ng\u00F4n ng\u1EEF."
-                            : "Messenger10 is a native C++/QML + Go Messenger client for BlackBerry 10 \u2014 supporting standard & E2EE chats, PIN encrypted history restore, VoIP calling, BlackBerry Hub integration, Headless background service, media/voice notes, and multi-language UI."
+                            ? "MessengerX l\u00E0 \u1EE9ng d\u1EE5ng Messenger thu\u1EA7n C++/QML + Go cho BlackBerry 10 \u2014 h\u1ED7 tr\u1EE3 nh\u1EAFn tin th\u01B0\u1EDDng & m\u00E3 ho\u00E1 \u0111\u1EA7u cu\u1ED1i (E2EE), kh\u00F4i ph\u1EE5c l\u1ECBch s\u1EED b\u1EB1ng m\u00E3 PIN, g\u1ECDi tho\u1EA1i & video E2EE hai chi\u1EC1u, t\u00EDch h\u1EE3p BlackBerry Hub, ch\u1EA1y n\u1EC1n Headless v\u00E0 \u0111a ng\u00F4n ng\u1EEF."
+                            : "MessengerX is a native C++/QML + Go Messenger client for BlackBerry 10 \u2014 supporting standard & E2EE chats, PIN encrypted history restore, bidirectional E2EE voice & video calls, BlackBerry Hub integration, Headless background service, media/voice notes, and multi-language UI."
                         multiline: true
                         topMargin: 0
                         bottomMargin: 0
@@ -153,8 +154,8 @@ Sheet {
 
                     Label {
                         text: backend.language == "vi"
-                            ? "\u2022 Nhatu3rn (Messenger10): Giao di\u1EC7n Cascades, daemon Go QNX ARM, t\u00EDch h\u1EE3p BlackBerry Hub & Headless, b\u1ED9 x\u1EED l\u00FD \u00E2m thanh VoIP v\u00E0 h\u1ED7 tr\u1EE3 E2EE/cu\u1ED9c g\u1ECDi."
-                            : "\u2022 Nhatu3rn (Messenger10): Cascades UI, Go QNX ARM daemon, BlackBerry Hub & Headless integration, native VoIP audio engine, and E2EE/calling support."
+                            ? "\u2022 Nhatu3rn (MessengerX): Giao di\u1EC7n Cascades, daemon Go QNX ARM, t\u00EDch h\u1EE3p BlackBerry Hub & Headless, b\u1ED9 x\u1EED l\u00FD \u00E2m thanh & video VoIP v\u00E0 h\u1ED7 tr\u1EE3 E2EE/cu\u1ED9c g\u1ECDi."
+                            : "\u2022 Nhatu3rn (MessengerX): Cascades UI, Go QNX ARM daemon, BlackBerry Hub & Headless integration, native VoIP audio/video engine, and E2EE/calling support."
                         multiline: true
                         topMargin: 0
                         bottomMargin: ui.du(0.8)
@@ -252,8 +253,8 @@ Sheet {
 
                     Label {
                         text: backend.language == "vi"
-                            ? "Messenger10 l\u00E0 d\u1EF1 \u00E1n c\u1ED9ng \u0111\u1ED3ng \u0111\u1ED9c l\u1EADp cho BlackBerry 10, kh\u00F4ng tr\u1EF1c thu\u1ED9c Meta Platforms, Inc."
-                            : "Messenger10 is an independent community project for BlackBerry 10 and is not affiliated with Meta Platforms, Inc."
+                            ? "MessengerX l\u00E0 d\u1EF1 \u00E1n c\u1ED9ng \u0111\u1ED3ng \u0111\u1ED9c l\u1EADp cho BlackBerry 10, kh\u00F4ng tr\u1EF1c thu\u1ED9c Meta Platforms, Inc."
+                            : "MessengerX is an independent community project for BlackBerry 10 and is not affiliated with Meta Platforms, Inc."
                         multiline: true
                         topMargin: 0
                         bottomMargin: 0
@@ -265,5 +266,16 @@ Sheet {
                 }
             }
         }
+
+        actions: [
+            ActionItem {
+                title: "GitHub"
+                imageSource: "asset:///icons/ic_link.png"
+                ActionBar.placement: ActionBarPlacement.Signature
+                onTriggered: {
+                    backend.openUrl("https://github.com/MN1356/Messenger10");
+                }
+            }
+        ]
     }
 }

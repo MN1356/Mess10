@@ -2,13 +2,18 @@ import bb.cascades 1.4
 
 Sheet {
     id: callSheet
+    property bool swapVideos: false
 
     onCreationCompleted: {
         backend.callChanged.connect(callSheet.checkClose);
     }
 
     function checkClose() {
+        if (!backend.callCameraEnabled) {
+            callSheet.swapVideos = false;
+        }
         if (!backend.callActive || backend.callMinimized) {
+            callSheet.swapVideos = false;
             callSheet.close();
         }
     }
@@ -33,10 +38,10 @@ Sheet {
             layout: DockLayout {
             }
 
-            // Full-bleed remote H.264 video layer when video frames arrive
+            // Full-bleed primary video layer (remote by default, or local when ringing/swapped)
             ImageView {
-                visible: backend.callType == "video" && backend.hasRemoteVideo
-                image: backend.remoteVideoImage
+                visible: backend.callType == "video" && ((backend.hasLocalVideo && backend.callCameraEnabled && (callSheet.swapVideos || !backend.hasRemoteVideo)) || (!callSheet.swapVideos && backend.hasRemoteVideo))
+                image: (backend.hasLocalVideo && backend.callCameraEnabled && (callSheet.swapVideos || !backend.hasRemoteVideo)) ? backend.localVideoImage : backend.remoteVideoImage
                 loadEffect: ImageViewLoadEffect.None
                 scalingMethod: ScalingMethod.AspectFit
                 horizontalAlignment: HorizontalAlignment.Fill
@@ -62,6 +67,7 @@ Sheet {
                 }
 
                 ImageView {
+                    visible: backend.callType != "video"
                     imageSource: "asset:///icons/ic_lock.png"
                     filterColor: Color.create(backend.secondaryText)
                     loadEffect: ImageViewLoadEffect.None
@@ -71,8 +77,9 @@ Sheet {
                 }
 
                 Label {
+                    visible: backend.callType != "video"
                     leftMargin: ui.du(0.8)
-                    text: backend.callType == "video" ? backend.i18n.messengerVideo : backend.i18n.messengerVoice
+                    text: backend.i18n.messengerVoice
                     verticalAlignment: VerticalAlignment.Center
                     layoutProperties: StackLayoutProperties {
                         spaceQuota: 1
@@ -80,6 +87,13 @@ Sheet {
                     textStyle {
                         fontSize: FontSize.Small
                         color: Color.create(backend.secondaryText)
+                    }
+                }
+
+                Container {
+                    visible: backend.callType == "video"
+                    layoutProperties: StackLayoutProperties {
+                        spaceQuota: 1
                     }
                 }
 
@@ -118,9 +132,113 @@ Sheet {
                 }
             }
 
+            // Enlarged PiP window (tap image to swap local/remote, tap button to switch front/rear)
+            Container {
+                visible: backend.callType == "video" && backend.hasRemoteVideo && ((!callSheet.swapVideos && backend.hasLocalVideo && backend.callCameraEnabled) || callSheet.swapVideos)
+                horizontalAlignment: HorizontalAlignment.Right
+                verticalAlignment: VerticalAlignment.Top
+                topMargin: ui.du(9.0)
+                preferredWidth: ui.du(22)
+                preferredHeight: ui.du(29)
+                background: Color.Black
+                leftPadding: ui.px(2)
+                rightPadding: ui.px(2)
+                topPadding: ui.px(2)
+                bottomPadding: ui.px(2)
+                layout: DockLayout {
+                }
+
+                ImageView {
+                    image: callSheet.swapVideos ? backend.remoteVideoImage : backend.localVideoImage
+                    loadEffect: ImageViewLoadEffect.None
+                    scalingMethod: ScalingMethod.AspectFit
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+                    gestureHandlers: [
+                        TapHandler {
+                            onTapped: {
+                                if (backend.hasRemoteVideo && backend.hasLocalVideo && backend.callCameraEnabled) {
+                                    callSheet.swapVideos = !callSheet.swapVideos;
+                                }
+                            }
+                        }
+                    ]
+                }
+
+                Container {
+                    visible: !callSheet.swapVideos
+                    horizontalAlignment: HorizontalAlignment.Right
+                    verticalAlignment: VerticalAlignment.Bottom
+                    rightMargin: ui.du(0.8)
+                    bottomMargin: ui.du(0.8)
+                    preferredWidth: ui.du(9.4)
+                    preferredHeight: ui.du(9.4)
+                    layout: DockLayout {
+                    }
+                    gestureHandlers: [
+                        TapHandler {
+                            onTapped: {
+                                backend.switchCallCamera();
+                            }
+                        }
+                    ]
+                    ImageView {
+                        imageSource: "asset:///icons/circle.png"
+                        filterColor: Color.create("#AA111216")
+                        loadEffect: ImageViewLoadEffect.None
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        verticalAlignment: VerticalAlignment.Fill
+                    }
+                    ImageView {
+                        imageSource: "asset:///icons/ic_switch_camera.png"
+                        filterColor: Color.White
+                        loadEffect: ImageViewLoadEffect.None
+                        preferredWidth: ui.du(6.0)
+                        preferredHeight: ui.du(6.0)
+                        horizontalAlignment: HorizontalAlignment.Center
+                        verticalAlignment: VerticalAlignment.Center
+                    }
+                }
+            }
+
+            // Flip camera button when local camera is full-screen (ringing or swapped)
+            Container {
+                visible: backend.callType == "video" && backend.callCameraEnabled && backend.hasLocalVideo && (callSheet.swapVideos || !backend.hasRemoteVideo)
+                horizontalAlignment: HorizontalAlignment.Left
+                verticalAlignment: VerticalAlignment.Top
+                topMargin: ui.du(9.0)
+                preferredWidth: ui.du(10.0)
+                preferredHeight: ui.du(10.0)
+                layout: DockLayout {
+                }
+                gestureHandlers: [
+                    TapHandler {
+                        onTapped: {
+                            backend.switchCallCamera();
+                        }
+                    }
+                ]
+                ImageView {
+                    imageSource: "asset:///icons/circle.png"
+                    filterColor: Color.create("#AA111216")
+                    loadEffect: ImageViewLoadEffect.None
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+                }
+                ImageView {
+                    imageSource: "asset:///icons/ic_switch_camera.png"
+                    filterColor: Color.White
+                    loadEffect: ImageViewLoadEffect.None
+                    preferredWidth: ui.du(6.4)
+                    preferredHeight: ui.du(6.4)
+                    horizontalAlignment: HorizontalAlignment.Center
+                    verticalAlignment: VerticalAlignment.Center
+                }
+            }
+
             // Center: halo + caller circular avatar photo (or initial), name, live timer/status
             Container {
-                visible: !(backend.callType == "video" && backend.hasRemoteVideo)
+                visible: !(backend.callType == "video" && (backend.hasRemoteVideo || callSheet.swapVideos))
                 horizontalAlignment: HorizontalAlignment.Center
                 verticalAlignment: VerticalAlignment.Center
                 bottomMargin: ui.du(4.0)
@@ -177,17 +295,13 @@ Sheet {
                             }
                         }
 
-                        Container {
+                        ImageView {
                             visible: backend.callCallerAvatarUrl.length > 0
+                            imageSource: backend.callCallerAvatarUrl
+                            loadEffect: ImageViewLoadEffect.None
+                            scalingMethod: ScalingMethod.AspectFill
                             horizontalAlignment: HorizontalAlignment.Fill
                             verticalAlignment: VerticalAlignment.Fill
-                            ImageView {
-                                imageSource: backend.callCallerAvatarUrl
-                                loadEffect: ImageViewLoadEffect.None
-                                scalingMethod: ScalingMethod.AspectFit
-                                horizontalAlignment: HorizontalAlignment.Fill
-                                verticalAlignment: VerticalAlignment.Fill
-                            }
                         }
 
                         ImageView {
@@ -344,7 +458,7 @@ Sheet {
                     }
                 }
 
-                // Active / Outgoing call: Mute, Speaker, End
+                // Active / Outgoing call: Mute, Camera (video), Speaker, End
                 Container {
                     visible: backend.callState != "ringing"
                     horizontalAlignment: HorizontalAlignment.Fill
@@ -374,8 +488,8 @@ Sheet {
                         ]
                         Container {
                             horizontalAlignment: HorizontalAlignment.Center
-                            preferredWidth: ui.du(10.2)
-                            preferredHeight: ui.du(10.2)
+                            preferredWidth: backend.callType == "video" ? ui.du(9.6) : ui.du(10.2)
+                            preferredHeight: backend.callType == "video" ? ui.du(9.6) : ui.du(10.2)
                             layout: DockLayout {
                             }
                             ImageView {
@@ -389,8 +503,8 @@ Sheet {
                                 imageSource: backend.callMuted ? "asset:///icons/ic_mute.png" : "asset:///icons/ic_unmute.png"
                                 filterColor: backend.callMuted ? Color.create("#111216") : Color.create(backend.primaryText)
                                 loadEffect: ImageViewLoadEffect.None
-                                preferredWidth: ui.du(5.0)
-                                preferredHeight: ui.du(5.0)
+                                preferredWidth: ui.du(4.8)
+                                preferredHeight: ui.du(4.8)
                                 horizontalAlignment: HorizontalAlignment.Center
                                 verticalAlignment: VerticalAlignment.Center
                             }
@@ -419,6 +533,62 @@ Sheet {
                             TapHandler {
                                 onTapped: {
                                     if (backend.callState == "connected") {
+                                        if (backend.callType == "video") {
+                                            backend.toggleCamera();
+                                        } else {
+                                            backend.upgradeToVideoCall();
+                                        }
+                                    }
+                                }
+                            }
+                        ]
+                        Container {
+                            horizontalAlignment: HorizontalAlignment.Center
+                            preferredWidth: ui.du(9.6)
+                            preferredHeight: ui.du(9.6)
+                            layout: DockLayout {
+                            }
+                            ImageView {
+                                imageSource: "asset:///icons/circle.png"
+                                filterColor: (backend.callType == "video" && !backend.callCameraEnabled) ? Color.White : Color.create(backend.surfaceBg)
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+                            ImageView {
+                                imageSource: (backend.callType == "video" && !backend.callCameraEnabled) ? "asset:///icons/ic_video_call_off.png" : "asset:///icons/ic_video_call.png"
+                                filterColor: (backend.callType == "video" && !backend.callCameraEnabled) ? Color.create("#111216") : Color.create(backend.primaryText)
+                                loadEffect: ImageViewLoadEffect.None
+                                preferredWidth: ui.du(4.8)
+                                preferredHeight: ui.du(4.8)
+                                horizontalAlignment: HorizontalAlignment.Center
+                                verticalAlignment: VerticalAlignment.Center
+                            }
+                        }
+                        Label {
+                            topMargin: ui.du(0.8)
+                            horizontalAlignment: HorizontalAlignment.Center
+                            text: (backend.callType == "video" && backend.callCameraEnabled) ? backend.i18n.cameraOff : backend.i18n.cameraOn
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
+                            }
+                        }
+                    }
+
+                    Container {
+                        verticalAlignment: VerticalAlignment.Center
+                        opacity: backend.callState == "connected" ? 1.0 : 0.4
+                        layoutProperties: StackLayoutProperties {
+                            spaceQuota: 1
+                        }
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (backend.callState == "connected") {
                                         backend.toggleSpeaker();
                                     }
                                 }
@@ -426,8 +596,8 @@ Sheet {
                         ]
                         Container {
                             horizontalAlignment: HorizontalAlignment.Center
-                            preferredWidth: ui.du(10.2)
-                            preferredHeight: ui.du(10.2)
+                            preferredWidth: backend.callType == "video" ? ui.du(9.6) : ui.du(10.2)
+                            preferredHeight: backend.callType == "video" ? ui.du(9.6) : ui.du(10.2)
                             layout: DockLayout {
                             }
                             ImageView {
@@ -441,8 +611,8 @@ Sheet {
                                 imageSource: "asset:///icons/ic_speaker.png"
                                 filterColor: backend.callSpeaker ? Color.White : Color.create(backend.primaryText)
                                 loadEffect: ImageViewLoadEffect.None
-                                preferredWidth: ui.du(5.0)
-                                preferredHeight: ui.du(5.0)
+                                preferredWidth: ui.du(4.8)
+                                preferredHeight: ui.du(4.8)
                                 horizontalAlignment: HorizontalAlignment.Center
                                 verticalAlignment: VerticalAlignment.Center
                             }
@@ -475,8 +645,8 @@ Sheet {
                         ]
                         Container {
                             horizontalAlignment: HorizontalAlignment.Center
-                            preferredWidth: ui.du(11.2)
-                            preferredHeight: ui.du(11.2)
+                            preferredWidth: backend.callType == "video" ? ui.du(10.4) : ui.du(11.2)
+                            preferredHeight: backend.callType == "video" ? ui.du(10.4) : ui.du(11.2)
                             layout: DockLayout {
                             }
                             ImageView {

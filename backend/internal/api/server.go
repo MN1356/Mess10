@@ -35,12 +35,14 @@ type Service interface {
 	WaitEvents(ctx context.Context, sinceSeq uint64, timeout time.Duration) (uint64, []client.Event)
 	ReconnectE2EE()
 	RestoreHistoryPIN(ctx context.Context, pin string) error
-	StartCall(ctx context.Context, threadID int64) (*client.CallEvent, error)
+	StartCall(ctx context.Context, threadID int64, callType string) (*client.CallEvent, error)
 	AcceptCall(ctx context.Context) (*client.CallEvent, error)
 	HangupCall(ctx context.Context) error
+	SetCallMediaState(ctx context.Context, audioEnabled, videoEnabled *bool) error
 	StreamCallAudioRx(ctx context.Context, w io.Writer, flush func()) error
 	StreamCallVideoRx(ctx context.Context, w io.Writer, flush func()) error
 	WriteCallAudioTx(ctx context.Context, r io.Reader) error
+	WriteCallVideoTx(ctx context.Context, r io.Reader) error
 	Logs() string
 }
 
@@ -69,9 +71,11 @@ func NewHandler(svc Service) http.Handler {
 	mux.HandleFunc("POST /call/start", h.startCall)
 	mux.HandleFunc("POST /call/accept", h.acceptCall)
 	mux.HandleFunc("POST /call/hangup", h.hangupCall)
+	mux.HandleFunc("POST /call/media", h.callMedia)
 	mux.HandleFunc("GET /call/audio/rx", h.callAudioRx)
 	mux.HandleFunc("GET /call/video/rx", h.callVideoRx)
 	mux.HandleFunc("POST /call/audio/tx", h.callAudioTx)
+	mux.HandleFunc("POST /call/video/tx", h.callVideoTx)
 	mux.HandleFunc("GET /logs", h.logs)
 	mux.HandleFunc("GET /events", h.events)
 	return mux
@@ -390,6 +394,7 @@ func (h *handler) typing(w http.ResponseWriter, r *http.Request) {
 func (h *handler) startCall(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ThreadID json.RawMessage `json:"thread_id"`
+		CallType string          `json:"call_type"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body")
@@ -401,7 +406,7 @@ func (h *handler) startCall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	call, err := h.svc.StartCall(r.Context(), threadID)
+	call, err := h.svc.StartCall(r.Context(), threadID, req.CallType)
 	if err != nil {
 		writeServiceErr(w, err)
 		return
@@ -420,6 +425,22 @@ func (h *handler) acceptCall(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) hangupCall(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.HangupCall(r.Context()); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *handler) callMedia(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AudioEnabled *bool `json:"audio_enabled"`
+		VideoEnabled *bool `json:"video_enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if err := h.svc.SetCallMediaState(r.Context(), req.AudioEnabled, req.VideoEnabled); err != nil {
 		writeServiceErr(w, err)
 		return
 	}
@@ -450,6 +471,14 @@ func (h *handler) callVideoRx(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) callAudioTx(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.WriteCallAudioTx(r.Context(), r.Body); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *handler) callVideoTx(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.WriteCallVideoTx(r.Context(), r.Body); err != nil {
 		writeServiceErr(w, err)
 		return
 	}

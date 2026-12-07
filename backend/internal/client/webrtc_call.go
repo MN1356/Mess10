@@ -19,7 +19,9 @@ import (
 
 	"github.com/google/go-querystring/query"
 	"github.com/google/uuid"
+	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
@@ -42,9 +44,16 @@ type activeCallState struct {
 	remoteSDP      string
 	sdpMu          sync.Mutex
 	audioTrack     *webrtc.TrackLocalStaticSample
+	videoTrack     *webrtc.TrackLocalStaticRTP
+	audioTrackID   string
+	videoTrackID   string
+	mediaVersion   int64
+	audioEnabled   bool
+	videoEnabled   bool
 	audioRxCh      chan []byte
 	videoRxCh      chan []byte
 	videoPLIFn     func()
+	videoTxPLICh   chan struct{}
 	done           chan struct{}
 	closeOnce      sync.Once
 	seq            int64
@@ -80,10 +89,14 @@ func (m *Manager) AcceptCall(ctx context.Context) (*CallEvent, error) {
 	return m.negotiateJoin(ctx, active, info, nil, false)
 }
 
-// StartCall initiates an outgoing 1-on-1 voice call to threadID via Meta RP signaling.
-func (m *Manager) StartCall(ctx context.Context, threadID int64) (*CallEvent, error) {
+// StartCall initiates an outgoing 1-on-1 voice or video call to threadID via Meta RP signaling.
+func (m *Manager) StartCall(ctx context.Context, threadID int64, callType string) (*CallEvent, error) {
 	if threadID <= 0 {
 		return nil, fmt.Errorf("%w: invalid thread id", ErrBadInput)
+	}
+	ct := "voice"
+	if strings.EqualFold(strings.TrimSpace(callType), "video") {
+		ct = "video"
 	}
 	m.mu.Lock()
 	if !m.loggedIn || m.cli == nil || m.userID <= 0 {
@@ -114,7 +127,7 @@ func (m *Manager) StartCall(ctx context.Context, threadID int64) (*CallEvent, er
 	info := CallEvent{
 		State:        "calling",
 		Direction:    "outgoing",
-		CallType:     "voice",
+		CallType:     ct,
 		CallerID:     peerID,
 		CallerName:   peerName,
 		E2eeRequired: true,
@@ -306,7 +319,8 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 	selfEndpointID := selfUserID + ":" + streamID
 
 	audioRxCh := make(chan []byte, 64)
-	videoRxCh := make(chan []byte, 32)
+	videoRxCh := make(chan []byte, 4)
+	videoTxPLICh := make(chan struct{}, 1)
 	done := make(chan struct{})
 	m.mu.Lock()
 	if m.activeCall == active {
@@ -321,15 +335,26 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 		active.sentE2eeEps = make(map[string]bool)
 		active.audioRxCh = audioRxCh
 		active.videoRxCh = videoRxCh
+		active.videoTxPLICh = videoTxPLICh
 		active.done = done
 		active.closeOnce = sync.Once{}
 	}
 	m.mu.Unlock()
 
-	pc, trackID, audioTrack, iceStartedCh, err := m.createOfferPeerConnection(info.Turn, streamID, sframe, audioRxCh, active)
+	sendVideo := info.CallType == "video"
+	pc, trackID, audioTrack, videoTrackID, videoTrack, iceStartedCh, err := m.createOfferPeerConnection(info.Turn, streamID, sframe, audioRxCh, active, sendVideo)
 	if err != nil {
 		return nil, err
 	}
+	m.mu.Lock()
+	if m.activeCall == active {
+		active.audioTrackID = trackID
+		active.videoTrackID = videoTrackID
+		active.mediaVersion = 1
+		active.audioEnabled = true
+		active.videoEnabled = sendVideo
+	}
+	m.mu.Unlock()
 
 	cleanupPC := true
 	defer func() {
@@ -377,7 +402,7 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 		m.mu.Unlock()
 	}()
 
-	payload := EncodeJoinRequest(
+	payload := encodeJoinRequestWithMedia(
 		info.ConferenceName,
 		info.ServerInfoData,
 		txID,
@@ -389,6 +414,8 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 		seq,
 		e2eeState,
 		usersToRing,
+		videoTrackID,
+		sendVideo,
 	)
 
 	sendCtx, cancelSend := context.WithTimeout(ctx, 5*time.Second)
@@ -467,6 +494,7 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 	}
 	active.pc = pc
 	active.audioTrack = audioTrack
+	active.videoTrack = videoTrack
 	active.info = info
 	active.remoteSDP = resp.JoinSDP
 	active.seq = seq + 1
@@ -579,7 +607,7 @@ func (m *Manager) HangupCall(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, sframe *sframeKeyRing, audioRxCh chan []byte, active *activeCallState) (*webrtc.PeerConnection, string, *webrtc.TrackLocalStaticSample, <-chan struct{}, error) {
+func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, sframe *sframeKeyRing, audioRxCh chan []byte, active *activeCallState, sendVideo bool) (*webrtc.PeerConnection, string, *webrtc.TrackLocalStaticSample, string, *webrtc.TrackLocalStaticRTP, <-chan struct{}, error) {
 	me := &webrtc.MediaEngine{}
 	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{
@@ -590,7 +618,7 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 		},
 		PayloadType: 111,
 	}, webrtc.RTPCodecTypeAudio); err != nil {
-		return nil, "", nil, nil, err
+		return nil, "", nil, "", nil, nil, err
 	}
 	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{
@@ -600,7 +628,7 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 		},
 		PayloadType: 108,
 	}, webrtc.RTPCodecTypeVideo); err != nil {
-		return nil, "", nil, nil, err
+		return nil, "", nil, "", nil, nil, err
 	}
 	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{
@@ -609,14 +637,14 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 		},
 		PayloadType: 96,
 	}, webrtc.RTPCodecTypeVideo); err != nil {
-		return nil, "", nil, nil, err
+		return nil, "", nil, "", nil, nil, err
 	}
 
 	if err := me.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: "urn:ietf:params:rtp-hdrext:sdes:mid"}, webrtc.RTPCodecTypeAudio); err != nil {
-		return nil, "", nil, nil, err
+		return nil, "", nil, "", nil, nil, err
 	}
 	if err := me.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: "urn:ietf:params:rtp-hdrext:sdes:mid"}, webrtc.RTPCodecTypeVideo); err != nil {
-		return nil, "", nil, nil, err
+		return nil, "", nil, "", nil, nil, err
 	}
 
 	cfg := webrtc.Configuration{}
@@ -647,10 +675,18 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 	se.SetSrflxAcceptanceMinWait(100 * time.Millisecond)
 	se.SetPrflxAcceptanceMinWait(100 * time.Millisecond)
 	se.SetRelayAcceptanceMinWait(300 * time.Millisecond)
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithSettingEngine(se))
+	ir := &interceptor.Registry{}
+	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
+		return nil, "", nil, "", nil, nil, fmt.Errorf("register interceptors: %w", err)
+	}
+	api := webrtc.NewAPI(
+		webrtc.WithMediaEngine(me),
+		webrtc.WithSettingEngine(se),
+		webrtc.WithInterceptorRegistry(ir),
+	)
 	pc, err := api.NewPeerConnection(cfg)
 	if err != nil {
-		return nil, "", nil, nil, fmt.Errorf("new peer connection: %w", err)
+		return nil, "", nil, "", nil, nil, fmt.Errorf("new peer connection: %w", err)
 	}
 
 	trackID := uuid.NewString()
@@ -661,22 +697,62 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 	)
 	if err != nil {
 		_ = pc.Close()
-		return nil, "", nil, nil, fmt.Errorf("create local audio track: %w", err)
+		return nil, "", nil, "", nil, nil, fmt.Errorf("create local audio track: %w", err)
 	}
-	if _, err := pc.AddTrack(audioTrack); err != nil {
+	audioSender, err := pc.AddTrack(audioTrack)
+	if err != nil {
 		_ = pc.Close()
-		return nil, "", nil, nil, fmt.Errorf("add local audio track: %w", err)
+		return nil, "", nil, "", nil, nil, fmt.Errorf("add local audio track: %w", err)
 	}
-	if _, err := pc.AddTransceiverFromKind(
-		webrtc.RTPCodecTypeVideo,
-		webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly},
-	); err != nil {
+	go func(s *webrtc.RTPSender) {
+		for {
+			if _, _, rtcpErr := s.ReadRTCP(); rtcpErr != nil {
+				return
+			}
+		}
+	}(audioSender)
+	_ = sendVideo
+	videoTrackID := uuid.NewString()
+	videoTrack, err := webrtc.NewTrackLocalStaticRTP(
+		webrtc.RTPCodecCapability{
+			MimeType:    webrtc.MimeTypeH264,
+			ClockRate:   90000,
+			SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+		},
+		videoTrackID,
+		streamID,
+	)
+	if err != nil {
 		_ = pc.Close()
-		return nil, "", nil, nil, fmt.Errorf("add video transceiver: %w", err)
+		return nil, "", nil, "", nil, nil, fmt.Errorf("create local video track: %w", err)
 	}
+	videoSender, err := pc.AddTrack(videoTrack)
+	if err != nil {
+		_ = pc.Close()
+		return nil, "", nil, "", nil, nil, fmt.Errorf("add local video track: %w", err)
+	}
+	go func(s *webrtc.RTPSender, st *activeCallState) {
+		for {
+			pkts, _, rtcpErr := s.ReadRTCP()
+			if rtcpErr != nil {
+				return
+			}
+			for _, pkt := range pkts {
+				switch pkt.(type) {
+				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+					if st != nil && st.videoTxPLICh != nil {
+						select {
+						case st.videoTxPLICh <- struct{}{}:
+						default:
+						}
+					}
+				}
+			}
+		}
+	}(videoSender, active)
 	if _, err := pc.CreateDataChannel("data", nil); err != nil {
 		_ = pc.Close()
-		return nil, "", nil, nil, fmt.Errorf("create data channel: %w", err)
+		return nil, "", nil, "", nil, nil, fmt.Errorf("create data channel: %w", err)
 	}
 
 	iceStartedCh := make(chan struct{})
@@ -803,7 +879,7 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 		}
 	})
 
-	return pc, trackID, audioTrack, iceStartedCh, nil
+	return pc, trackID, audioTrack, videoTrackID, videoTrack, iceStartedCh, nil
 }
 
 func (m *Manager) applyJoinRemoteOffer(pc *webrtc.PeerConnection, joinSDP, remoteOffer string, iceStartedCh <-chan struct{}, stop <-chan struct{}) {
@@ -1209,6 +1285,290 @@ func (m *Manager) WriteCallAudioTx(ctx context.Context, r io.Reader) error {
 	}
 }
 
+func splitAnnexBNALs(annexB []byte) [][]byte {
+	var starts []int
+	var scLens []int
+	for i := 0; i+2 < len(annexB); {
+		if annexB[i] == 0 && annexB[i+1] == 0 {
+			if i+3 < len(annexB) && annexB[i+2] == 0 && annexB[i+3] == 1 {
+				starts = append(starts, i)
+				scLens = append(scLens, 4)
+				i += 4
+				continue
+			}
+			if annexB[i+2] == 1 {
+				starts = append(starts, i)
+				scLens = append(scLens, 3)
+				i += 3
+				continue
+			}
+		}
+		i++
+	}
+	if len(starts) == 0 {
+		if len(annexB) == 0 {
+			return nil
+		}
+		return [][]byte{annexB}
+	}
+	var out [][]byte
+	for idx := range starts {
+		begin := starts[idx] + scLens[idx]
+		end := len(annexB)
+		if idx+1 < len(starts) {
+			end = starts[idx+1]
+		}
+		if end > begin {
+			out = append(out, annexB[begin:end])
+		}
+	}
+	return out
+}
+
+func encryptAnnexBVideoNALs(txSFrame *sframeKeyRing, kid uint64, nextCtr func() uint64, annexB []byte) ([][]byte, error) {
+	nals := splitAnnexBNALs(annexB)
+	if len(nals) == 0 {
+		return nil, errors.New("empty annex-b access unit")
+	}
+	outNALs := make([][]byte, 0, len(nals))
+	var preNALs [][]byte
+	for _, nal := range nals {
+		if len(nal) == 0 {
+			continue
+		}
+		nt := nal[0] & 0x1f
+		if (nt == 1 || nt == 5) && len(nal) >= 3 && txSFrame != nil {
+			ctr := nextCtr()
+			aadPrefix := make([]byte, 0, 64)
+			for _, pre := range preNALs {
+				aadPrefix = append(aadPrefix, 0x00, 0x00, 0x01)
+				aadPrefix = append(aadPrefix, pre...)
+			}
+			aadPrefix = append(aadPrefix, 0x00, 0x00, 0x01)
+			aadPrefix = append(aadPrefix, nal[:2]...)
+			encNal, err := txSFrame.EncryptFrameWithPrefixAAD(nal, 2, aadPrefix, kid, ctr)
+			if err != nil {
+				return nil, err
+			}
+			outNALs = append(outNALs, encNal)
+			continue
+		}
+		if nt == 7 || nt == 8 || nt == 6 {
+			preNALs = append(preNALs, nal)
+		}
+		outNALs = append(outNALs, nal)
+	}
+	return outNALs, nil
+}
+
+func encryptAnnexBVideoAccessUnit(txSFrame *sframeKeyRing, kid uint64, nextCtr func() uint64, annexB []byte) ([]byte, error) {
+	nals, err := encryptAnnexBVideoNALs(txSFrame, kid, nextCtr, annexB)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	for _, nal := range nals {
+		out.Write([]byte{0x00, 0x00, 0x00, 0x01})
+		out.Write(nal)
+	}
+	return out.Bytes(), nil
+}
+
+// packetizeH264NALsToRTP fragments individual NAL units per RFC 6184 without scanning encrypted bytes for Annex-B start codes.
+func packetizeH264NALsToRTP(nals [][]byte, maxPayload int) [][]byte {
+	if maxPayload < 12 {
+		maxPayload = 1180
+	}
+	var pkts [][]byte
+	for _, nal := range nals {
+		if len(nal) == 0 {
+			continue
+		}
+		if len(nal) <= maxPayload {
+			p := make([]byte, len(nal))
+			copy(p, nal)
+			pkts = append(pkts, p)
+			continue
+		}
+		fuIndicator := (nal[0] & 0xe0) | 28
+		nalType := nal[0] & 0x1f
+		body := nal[1:]
+		chunkMax := maxPayload - 2
+		for off := 0; off < len(body); off += chunkMax {
+			end := off + chunkMax
+			if end > len(body) {
+				end = len(body)
+			}
+			fuHdr := nalType
+			if off == 0 {
+				fuHdr |= 0x80
+			}
+			if end == len(body) {
+				fuHdr |= 0x40
+			}
+			p := make([]byte, 2+(end-off))
+			p[0] = fuIndicator
+			p[1] = fuHdr
+			copy(p[2:], body[off:end])
+			pkts = append(pkts, p)
+		}
+	}
+	return pkts
+}
+
+func containsH264IDR(annexB []byte) bool {
+	for _, nal := range splitAnnexBNALs(annexB) {
+		if len(nal) > 0 && (nal[0]&0x1f) == 5 {
+			return true
+		}
+	}
+	return false
+}
+
+// WriteCallVideoTx reads length-prefixed Annex-B H.264 access units ([uint32_be][annexb]),
+// SFrame-encrypts VCL NALs with Meta's H.264 layout, and packetizes them as RFC 6184 RTP onto active.videoTrack.
+func (m *Manager) WriteCallVideoTx(ctx context.Context, r io.Reader) error {
+	m.mu.RLock()
+	active := m.activeCall
+	var txSFrame *sframeKeyRing
+	var track *webrtc.TrackLocalStaticRTP
+	var done chan struct{}
+	var pliCh chan struct{}
+	if active != nil {
+		txSFrame = active.txSFrame
+		track = active.videoTrack
+		done = active.done
+		pliCh = active.videoTxPLICh
+	}
+	m.mu.RUnlock()
+	if active == nil || txSFrame == nil || track == nil || done == nil {
+		return errors.New("no active call video tx track")
+	}
+
+	var hdr [4]byte
+	buf := make([]byte, 512*1024)
+	var sent uint64
+	var rtpSeq uint16
+	var rtpTS uint32
+	var lastSampleAt time.Time
+	var lastKeyAU []byte
+	var firstKeyAt time.Time
+	var lastPLISentAt time.Time
+	startupResendDone := false
+
+	sendAU := func(raw []byte, stepDur time.Duration) error {
+		var lastCtr uint64
+		nals, err := encryptAnnexBVideoNALs(txSFrame, 1, func() uint64 {
+			lastCtr = active.txSFrameCtr.Add(1)
+			return lastCtr
+		}, raw)
+		if err != nil {
+			return fmt.Errorf("sframe encrypt video tx: %w", err)
+		}
+		payloads := packetizeH264NALsToRTP(nals, 1180)
+		if !lastSampleAt.IsZero() {
+			rtpTS += uint32(stepDur.Nanoseconds() * 90000 / int64(time.Second))
+		}
+		lastSampleAt = time.Now()
+		for i, payload := range payloads {
+			pkt := &rtp.Packet{
+				Header: rtp.Header{
+					Version:        2,
+					SequenceNumber: rtpSeq,
+					Timestamp:      rtpTS,
+					Marker:         i == len(payloads)-1,
+				},
+				Payload: payload,
+			}
+			rtpSeq++
+			if err := track.WriteRTP(pkt); err != nil {
+				m.logger.Warn().Err(err).Uint64("sent", sent).Msg("WebRTC video TX WriteRTP error")
+				return err
+			}
+		}
+		sent++
+		if sent <= 3 || sent%100 == 0 {
+			m.logger.Info().
+				Uint64("sent", sent).
+				Uint64("ctr", lastCtr).
+				Int("raw_len", len(raw)).
+				Int("nals", len(nals)).
+				Int("pkts", len(payloads)).
+				Msg("WebRTC video TX sent")
+		}
+		return nil
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-done:
+			return nil
+		default:
+		}
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil
+			}
+			return err
+		}
+		n := int(binary.BigEndian.Uint32(hdr[:]))
+		if n <= 0 || n > len(buf) {
+			return fmt.Errorf("invalid tx video frame length %d", n)
+		}
+		if _, err := io.ReadFull(r, buf[:n]); err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil
+			}
+			return err
+		}
+
+		raw := buf[:n]
+		if containsH264IDR(raw) {
+			lastKeyAU = append(lastKeyAU[:0], raw...)
+			if firstKeyAt.IsZero() {
+				firstKeyAt = time.Now()
+			}
+		}
+
+		now := time.Now()
+		dur := 66 * time.Millisecond
+		if !lastSampleAt.IsZero() {
+			dur = now.Sub(lastSampleAt)
+			if dur < 25*time.Millisecond {
+				dur = 25 * time.Millisecond
+			} else if dur > 200*time.Millisecond {
+				dur = 200 * time.Millisecond
+			}
+		}
+		if err := sendAU(raw, dur); err != nil {
+			return err
+		}
+
+		if pliCh != nil {
+			select {
+			case <-pliCh:
+				if len(lastKeyAU) > 0 && time.Since(lastPLISentAt) >= 250*time.Millisecond {
+					lastPLISentAt = time.Now()
+					if err := sendAU(lastKeyAU, 33*time.Millisecond); err != nil {
+						return err
+					}
+					m.logger.Info().Msg("WebRTC video TX PLI keyframe resend")
+				}
+			default:
+			}
+		}
+		if !startupResendDone && len(lastKeyAU) > 0 && !firstKeyAt.IsZero() && time.Since(firstKeyAt) >= 350*time.Millisecond {
+			startupResendDone = true
+			if err := sendAU(lastKeyAU, 33*time.Millisecond); err != nil {
+				return err
+			}
+			m.logger.Info().Msg("WebRTC video TX startup IDR resend")
+		}
+	}
+}
+
 func summarizeVideoSDP(sdp string) string {
 	var out []string
 	inVideo := false
@@ -1349,39 +1709,100 @@ func extractH264NALs(pkts [][]byte) [][]byte {
 	return nals
 }
 
-func decryptMetaVideoNAL(sframe *sframeKeyRing, nal []byte) ([]byte, bool) {
+func decryptMetaVideoNAL(sframe *sframeKeyRing, nal []byte, preNALs [][]byte) ([]byte, string, bool) {
 	if sframe == nil || len(nal) == 0 {
-		return nal, true
+		return nal, "", true
 	}
 	nalType := nal[0] & 0x1f
-	if nalType == 1 || nalType == 5 {
+	if nalType == 1 {
 		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 2, 8, 7, false); err == nil {
-			return plain, true
+			return plain, "", true
 		}
 		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 2, 8, 7, true); err == nil {
-			return plain, true
+			return plain, "p:unesc", true
 		}
 		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 1, 8, 7, false); err == nil {
-			return plain, true
+			return plain, "p:len1", true
 		}
 		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 0, 8, 0, false); err == nil {
-			return plain, true
+			return plain, "p:aad0", true
 		}
-		return nil, false
+		return nil, "", false
+	}
+	if nalType == 5 {
+		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 2, 8, 7, false); err == nil {
+			return plain, "idr:p2_aad7", true
+		}
+		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 2, 8, 7, true); err == nil {
+			return plain, "idr:p2_aad7_unesc", true
+		}
+		if len(preNALs) > 0 {
+			sc3 := []byte{0x00, 0x00, 0x01}
+			sc4 := []byte{0x00, 0x00, 0x00, 0x01}
+			for _, pLen := range []int{2, 1, 3, 4} {
+				if pLen >= len(nal) {
+					continue
+				}
+				var p3, p4, pMix []byte
+				for _, pre := range preNALs {
+					p3 = append(p3, sc3...)
+					p3 = append(p3, pre...)
+					p4 = append(p4, sc4...)
+					p4 = append(p4, pre...)
+					pMix = append(pMix, sc4...)
+					pMix = append(pMix, pre...)
+				}
+				p3 = append(p3, sc3...)
+				p3 = append(p3, nal[:pLen]...)
+				p4 = append(p4, sc4...)
+				p4 = append(p4, nal[:pLen]...)
+				pMix = append(pMix, sc3...)
+				pMix = append(pMix, nal[:pLen]...)
+				for idx, aadPrefix := range [][]byte{p3, p4, pMix} {
+					for _, tf := range []bool{true, false} {
+						for _, unesc := range []bool{false, true} {
+							for _, tl := range []int{8, 10, 16} {
+								if plain, _, _, err := sframe.decryptFrameWithPrefixAAD(nal, pLen, tl, aadPrefix, tf, unesc); err == nil {
+									return plain, fmt.Sprintf("idr:au%d_p%d_tl%d_tf%v_u%v", idx, pLen, tl, tf, unesc), true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		for _, unesc := range []bool{false, true} {
+			for _, pLen := range []int{0, 1, 2, 3, 4, 5, 6} {
+				if pLen >= len(nal) {
+					continue
+				}
+				for _, tl := range []int{8, 10, 16} {
+					for _, am := range []int{7, 5, 4, 6, 8, 9, 10, 11, 12, 0, 1, 2, 3} {
+						if pLen == 0 && (am == 1 || am == 2 || am == 9) {
+							continue
+						}
+						if plain, _, _, err := sframe.decryptFrameAdvanced(nal, pLen, tl, am, unesc); err == nil {
+							return plain, fmt.Sprintf("idr:p%d_tl%d_am%d_u%v", pLen, tl, am, unesc), true
+						}
+					}
+				}
+			}
+		}
+		return nil, "", false
 	}
 	if nalType == 7 || nalType == 8 || nalType == 6 {
 		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 2, 8, 7, false); err == nil {
-			return plain, true
+			return plain, "", true
 		}
 		if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 0, 8, 0, false); err == nil {
-			return plain, true
+			return plain, "", true
 		}
-		return nal, true
+		return nal, "", true
 	}
 	if plain, _, _, err := sframe.decryptFrameAdvanced(nal, 2, 8, 7, false); err == nil {
-		return plain, true
+		return plain, "", true
 	}
-	return nal, true
+	return nal, "", true
 }
 
 func (m *Manager) probeVideoTrack(active *activeCallState, track *webrtc.TrackRemote, pc *webrtc.PeerConnection, sframe *sframeKeyRing) {
@@ -1419,6 +1840,7 @@ func (m *Manager) probeVideoTrack(active *activeCallState, track *webrtc.TrackRe
 	var missCount uint64
 	var loggedSPS bool
 	var loggedIDR bool
+	var lastMissPLI time.Time
 	var curTS uint32
 	var hasCurTS bool
 	var framePkts [][]byte
@@ -1453,19 +1875,26 @@ func (m *Manager) probeVideoTrack(active *activeCallState, track *webrtc.TrackRe
 		frameCount++
 		nals := extractH264NALs(framePkts)
 		var au bytes.Buffer
+		var preNALs [][]byte
 		hasSPS := false
 		hasPPS := false
 		hasIDR := false
 		for _, nal := range nals {
-			decNal, ok := decryptMetaVideoNAL(sframe, nal)
+			decNal, decMode, ok := decryptMetaVideoNAL(sframe, nal, preNALs)
 			if !ok || len(decNal) == 0 {
 				missCount++
+				if time.Since(lastMissPLI) >= 1500*time.Millisecond {
+					lastMissPLI = time.Now()
+					sendPLI()
+				}
 				if missCount <= 5 {
 					m.logger.Warn().
 						Uint64("frame", frameCount).
 						Uint8("nal_hdr", nal[0]).
 						Int("len", len(nal)).
+						Int("pre_nals", len(preNALs)).
 						Str("hex_prefix", sliceHex(nal, 16, false)).
+						Str("hex_suffix", sliceHex(nal, 16, true)).
 						Msg("WebRTC video NAL SFrame decrypt failed")
 				}
 				continue
@@ -1473,10 +1902,17 @@ func (m *Manager) probeVideoTrack(active *activeCallState, track *webrtc.TrackRe
 			nt := decNal[0] & 0x1f
 			if nt == 7 {
 				hasSPS = true
+				preNALs = append(preNALs, decNal)
 			} else if nt == 8 {
 				hasPPS = true
+				preNALs = append(preNALs, decNal)
+			} else if nt == 6 {
+				preNALs = append(preNALs, decNal)
 			} else if nt == 5 {
 				hasIDR = true
+				if decMode != "" && !loggedIDR {
+					m.logger.Info().Str("idr_mode", decMode).Int("pre_nals", len(preNALs)).Int("len", len(decNal)).Msg("WebRTC video IDR SFrame OK")
+				}
 			}
 			au.Write([]byte{0x00, 0x00, 0x00, 0x01})
 			au.Write(decNal)
@@ -1524,6 +1960,66 @@ func (m *Manager) probeVideoTrack(active *activeCallState, track *webrtc.TrackRe
 		frameBytes = 0
 		hasCurTS = false
 	}
+}
+
+// SetCallMediaState reports microphone/camera enable transitions to Meta's SFU via ClientMediaUpdateRequest.
+func (m *Manager) SetCallMediaState(_ context.Context, audioEnabled, videoEnabled *bool) error {
+	m.mu.Lock()
+	active := m.activeCall
+	stream := m.rtcStream
+	sessionID := m.rtcSessionID
+	selfUserID := ""
+	if m.userID > 0 {
+		selfUserID = strconv.FormatInt(m.userID, 10)
+	}
+	if active == nil || stream == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	if audioEnabled != nil {
+		active.audioEnabled = *audioEnabled
+	}
+	if videoEnabled != nil {
+		active.videoEnabled = *videoEnabled
+		if *videoEnabled && active.info.CallType != "video" {
+			active.info.CallType = "video"
+		}
+	}
+	if active.mediaVersion <= 0 {
+		active.mediaVersion = 1
+	}
+	fromVer := active.mediaVersion
+	active.mediaVersion++
+	toVer := active.mediaVersion
+	active.seq++
+	seq := active.seq
+	confName := active.info.ConferenceName
+	srvInfo := active.info.ServerInfoData
+	audioID := active.audioTrackID
+	videoID := active.videoTrackID
+	aEn := active.audioEnabled
+	vEn := active.videoEnabled
+	m.mu.Unlock()
+
+	if audioID == "" && videoID == "" {
+		return nil
+	}
+	payload := EncodeClientMediaUpdateRequest(
+		confName,
+		srvInfo,
+		nextRTCTxID(),
+		sessionID,
+		selfUserID,
+		seq,
+		fromVer,
+		toVer,
+		audioID,
+		aEn,
+		videoID,
+		vEn,
+	)
+	m.sendRPSignalingPayload(stream, payload, "ClientMediaUpdateRequest")
+	return nil
 }
 
 // Avoid unused import error if dgw helper types are referenced later.

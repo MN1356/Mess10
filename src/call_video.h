@@ -6,8 +6,10 @@
 #include <QString>
 #include <QThread>
 
-// CallVideoPlayer streams Annex-B H.264 frames from the Go daemon (/call/video/rx),
-// decodes them via libq10video.so into RGBX pixels, and notifies the UI thread.
+class CameraTxWorker;
+
+// CallVideoPlayer handles remote H.264 RX (/call/video/rx via libq10video.so) and
+// manages a dedicated CameraTxWorker thread for hardware camera H.264 TX (/call/video/tx).
 class CallVideoPlayer : public QThread
 {
     Q_OBJECT
@@ -15,12 +17,21 @@ public:
     explicit CallVideoPlayer(QObject *parent = 0);
     ~CallVideoPlayer();
 
+    void startPreview();
     void startVideo(const QString &host, int port);
     void stopVideo();
+    void switchCamera();
+    void setCameraEnabled(bool enabled);
+
     bool takeLatestFrame(QByteArray &outRgbx, int &outW, int &outH);
+    bool takeLatestLocalFrame(QByteArray &outRgbx, int &outW, int &outH);
+
+    // Internal hook called by CameraTxWorker.
+    void postLocalFrame(const QByteArray &rgbx, int w, int h);
 
 signals:
     void frameReady();
+    void localFrameReady();
 
 protected:
     void run();
@@ -37,6 +48,14 @@ private:
     int m_latestW;
     int m_latestH;
     bool m_framePending;
+
+    QMutex m_localMu;
+    QByteArray m_localRgbx;
+    int m_localW;
+    int m_localH;
+    bool m_localPending;
+
+    CameraTxWorker *m_txWorker;
 };
 
 #endif

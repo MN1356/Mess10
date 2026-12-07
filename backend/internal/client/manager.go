@@ -707,7 +707,10 @@ func (m *Manager) loginWithSession(
 	}
 	m.mu.Unlock()
 
+	m.publishStatusLockedOut()
 	go m.persistCacheSnapshot()
+	go m.connectE2EE()
+	go m.connectRPSignaling()
 
 	if err := cli.Connect(connCtx); err != nil {
 		cancel()

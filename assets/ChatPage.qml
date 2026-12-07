@@ -400,6 +400,53 @@ Page {
                 }
             }
 
+            // Top Video Call Button
+            Container {
+                visible: backend.activeThreadCanCall
+                leftMargin: ui.du(0.8)
+                opacity: (backend.connected && !backend.callActive) ? 1.0 : 0.4
+                preferredWidth: ui.du(7.8)
+                preferredHeight: ui.du(7.8)
+                verticalAlignment: VerticalAlignment.Center
+                focusPolicy: FocusPolicy.Key
+                layout: DockLayout {
+                }
+                gestureHandlers: [
+                    TapHandler {
+                        onTapped: {
+                            if (backend.connected && !backend.callActive) {
+                                backend.startCall("video");
+                            }
+                        }
+                    }
+                ]
+                keyListeners: [
+                    KeyListener {
+                        onKeyReleased: {
+                            if ((event.key == 13 || event.key == 10) && backend.connected && !backend.callActive) {
+                                backend.startCall("video");
+                            }
+                        }
+                    }
+                ]
+                ImageView {
+                    imageSource: "asset:///icons/circle.png"
+                    filterColor: Color.create(backend.surfaceBg)
+                    loadEffect: ImageViewLoadEffect.None
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    verticalAlignment: VerticalAlignment.Fill
+                }
+                ImageView {
+                    imageSource: "asset:///icons/ic_video_call.png"
+                    filterColor: Color.create("#0084FF")
+                    loadEffect: ImageViewLoadEffect.None
+                    preferredWidth: ui.du(5.4)
+                    preferredHeight: ui.du(5.4)
+                    horizontalAlignment: HorizontalAlignment.Center
+                    verticalAlignment: VerticalAlignment.Center
+                }
+            }
+
             // Top Info Button
             Container {
                 leftMargin: ui.du(0.8)

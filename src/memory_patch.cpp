@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QStringList>
 
 #include <fcntl.h>
@@ -12,10 +13,31 @@ static const char *kResultFile = "/accounts/1000/shared/documents/messenger10-me
 static const char *kAddonStart = "/var/addons/headless-mem/init/start.sh";
 static const char *kMarker = "Installation completed successfully.";
 
+static bool detectInstalled()
+{
+    if (QFile::exists(kAddonStart)) {
+        return true;
+    }
+    if (QSettings().value("memoryPatch/installed", false).toBool()) {
+        return true;
+    }
+    QFile resFile(kResultFile);
+    if (resFile.open(QIODevice::ReadOnly)) {
+        const QByteArray raw = resFile.readAll();
+        resFile.close();
+        if (QString::fromUtf8(raw).contains(kMarker)) {
+            QSettings().setValue("memoryPatch/installed", true);
+            return true;
+        }
+    }
+    return false;
+}
+
 MemoryPatch::MemoryPatch(QObject *parent)
     : QObject(parent)
-    , m_installed(QFile::exists(kAddonStart))
+    , m_installed(detectInstalled())
     , m_busy(false)
+    , m_closingAll(false)
 {
     if (QFile::exists("/base/bin/__root")) {
         m_helper = "/base/bin/__root";
@@ -53,6 +75,7 @@ void MemoryPatch::install()
         fail(tr("Missing headless-mem.zip inside app package."));
         return;
     }
+    m_closingAll = false;
     runRoot("L=/var/log/installer.log; n0=$(grep -c HMEM $L 2>/dev/null); "
             "/var/rootdata/installer \"$M10_ZIP\" </dev/null; "
             "i=0; while [ $i -lt 20 ] && [ \"$(grep -c HMEM $L 2>/dev/null)\" = \"${n0:-0}\" ]; do sleep 1; i=$((i+1)); done; "
@@ -65,6 +88,7 @@ void MemoryPatch::closeAll()
     if (m_busy || m_helper.isEmpty()) {
         return;
     }
+    m_closingAll = true;
     runRoot("sleep 1; slay -f messenger-daemon 2>/dev/null; slay -f Messenger10Headless 2>/dev/null; slay -f messenger10 2>/dev/null; true",
             QString());
 }
@@ -124,8 +148,15 @@ void MemoryPatch::processFinished(int exitCode, QProcess::ExitStatus status)
     }
 
     const QByteArray data = m_process.readAll();
+    if (m_closingAll) {
+        m_closingAll = false;
+        m_busy = false;
+        emit changed();
+        return;
+    }
+
     const QString text = QString::fromUtf8(data);
-    const bool ok = text.contains(kMarker);
+    const bool ok = text.contains(kMarker) || QFile::exists(kAddonStart);
 
     QFile file(kResultFile);
     if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -133,15 +164,19 @@ void MemoryPatch::processFinished(int exitCode, QProcess::ExitStatus status)
         file.close();
     }
 
-    if (text.trimmed().isEmpty()) {
-        m_headline = tr("Root helper returned no output. Check /var/rootdata/use.root.");
-    } else if (ok) {
-        m_headline = tr("Installed. Close Messenger10 once to apply 128 MB cap.");
+    if (ok) {
+        QSettings().setValue("memoryPatch/installed", true);
+        m_headline.clear();
+        m_installed = true;
     } else {
-        m_headline = tr("Did not complete. Details saved to Documents/messenger10-memory-patch.txt.");
+        if (text.trimmed().isEmpty()) {
+            m_headline = tr("Root helper returned no output. Check /var/rootdata/use.root.");
+        } else {
+            m_headline = tr("Did not complete. Details saved to Documents/messenger10-memory-patch.txt.");
+        }
+        m_installed = detectInstalled();
     }
 
-    m_installed = QFile::exists(kAddonStart);
     m_busy = false;
     emit changed();
     emit finished(ok);
@@ -152,6 +187,7 @@ void MemoryPatch::processError(QProcess::ProcessError error)
     if (error != QProcess::FailedToStart || !m_busy) {
         return;
     }
+    m_closingAll = false;
     m_busy = false;
     fail(tr("Could not start root helper %1.").arg(m_helper));
 }
