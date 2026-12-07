@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NDK_IMAGE="${BBNDK_IMAGE:-docker.io/accupara/bbndk:latest}"
 DEVICE="${1:-${BB10_DEVICE:-192.168.0.100}}"
 PASSWORD="${2:-${BB10_PASSWORD:-}}"
-BAR="$ROOT/build/messenger10.bar"
+BAR="$ROOT/build/MessengerX-dev.bar"
 
 if [ ! -f "$BAR" ]; then
   echo "Missing $BAR — run ./build.sh first." >&2
@@ -17,4 +17,4 @@ if [ -z "$PASSWORD" ]; then
 fi
 
 podman run --rm --net=host --userns=keep-id -v "$ROOT:/src" -w /src "$NDK_IMAGE" \
-  blackberry-deploy -installApp -launchApp -device "$DEVICE" -password "$PASSWORD" -package build/messenger10.bar
+  blackberry-deploy -installApp -launchApp -device "$DEVICE" -password "$PASSWORD" -package build/MessengerX-dev.bar
