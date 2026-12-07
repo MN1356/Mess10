@@ -447,7 +447,7 @@ void HeadlessService::postMessageNotification(const QString &threadId, const QVa
     const QString sender = msg.value("sender_name").toString().trimmed();
     QString title = m_threadNames.value(threadId).trimmed();
     if (title.isEmpty()) {
-        title = sender.isEmpty() ? QString("Messenger10") : sender;
+        title = sender.isEmpty() ? QString("MessengerX") : sender;
     } else if (!sender.isEmpty() && sender != title) {
         title = sender + " in " + title;
     }
@@ -507,8 +507,8 @@ void HeadlessService::showIncomingCallDialog(const QString &callerName, const QS
     dismissIncomingCallDialog();
     m_callNotifDialog = new bb::platform::NotificationDialog(this);
     m_callNotifDialog->setTitle(callType == "video"
-        ? QString("Incoming video call — Messenger10")
-        : QString("Incoming voice call — Messenger10"));
+        ? QString("Incoming video call \u2014 MessengerX")
+        : QString("Incoming voice call \u2014 MessengerX"));
     m_callNotifDialog->setBody(callerName.isEmpty() ? QString("Messenger call") : callerName);
     m_callNotifDialog->setRepeat(true);
 

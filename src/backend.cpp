@@ -2983,7 +2983,7 @@ void Backend::postMessageNotification(const QString &threadId, const QVariantMap
     QString title = thread.value("name").toString().trimmed();
     QString sender = msg.value("sender_name").toString().trimmed();
     if (title.isEmpty()) {
-        title = sender.isEmpty() ? QString("Messenger10") : sender;
+        title = sender.isEmpty() ? QString("MessengerX") : sender;
     } else if (!thread.value("is_one_to_one", true).toBool() && !sender.isEmpty()) {
         title = sender + " in " + title;
     }
@@ -3054,8 +3054,8 @@ void Backend::showIncomingCallDialog(const QString &callerName, const QString &c
     dismissIncomingCallDialog();
     m_callNotifDialog = new bb::platform::NotificationDialog(this);
     m_callNotifDialog->setTitle(callType == "video"
-        ? QString("Incoming video call — Messenger10")
-        : QString("Incoming voice call — Messenger10"));
+        ? QString("Incoming video call \u2014 MessengerX")
+        : QString("Incoming voice call \u2014 MessengerX"));
     m_callNotifDialog->setBody(callerName.trimmed().isEmpty() ? QString("Messenger call") : callerName.trimmed());
     m_callNotifDialog->setRepeat(true);
 

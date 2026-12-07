@@ -21,9 +21,9 @@ static const char *HUB_ICON_MARK_UNREAD = "ic_hub_mark_unread.png";
 
 static const char *HUB_SERVICE_URL   = "com.NhatLee.MessengerX.hub";
 static const char *HUB_INVOKE_TARGET = "com.NhatLee.MessengerX";
-static const char *HUB_MIME_TYPE     = "application/vnd.messenger10.hub.chat";
+static const char *HUB_MIME_TYPE     = "application/vnd.messengerx.hub.chat";
 static const long long HUB_CATEGORY_ID = 1;
-static const int HUB_SCHEMA_VERSION  = 1;
+static const int HUB_SCHEMA_VERSION  = 2;
 
 static const unsigned int HUB_CONTEXT_STATE_READ   = 0x01;
 static const unsigned int HUB_CONTEXT_STATE_UNREAD = 0x02;
@@ -160,7 +160,7 @@ bool HubIntegration::init()
 
     uds_account_data_t *account = uds_account_data_create();
     uds_account_data_set_id(account, ACCOUNT_ID);
-    uds_account_data_set_name(account, "Messenger10");
+    uds_account_data_set_name(account, "MessengerX");
     uds_account_data_set_description(account, "Facebook Messenger");
     uds_account_data_set_icon(account, HUB_ICON_FILE);
     uds_account_data_set_target_name(account, HUB_INVOKE_TARGET);
@@ -189,10 +189,10 @@ bool HubIntegration::init()
     settings.setValue("hubSchemaVer", HUB_SCHEMA_VERSION);
     settings.sync();
 
-    addHubCategory(m_udsHandle, ACCOUNT_ID, HUB_CATEGORY_ID, "Messenger10");
+    addHubCategory(m_udsHandle, ACCOUNT_ID, HUB_CATEGORY_ID, "MessengerX");
 
     registerItemAction(m_udsHandle, ACCOUNT_ID, ACTION_OPEN, HUB_INVOKE_TARGET,
-                       "application", HUB_MIME_TYPE, HUB_ICON_OPEN, "Open in Messenger10",
+                       "application", HUB_MIME_TYPE, HUB_ICON_OPEN, "Open in MessengerX",
                        HUB_CONTEXT_STATE_READ | HUB_CONTEXT_STATE_UNREAD, UDS_PLACEMENT_DEFAULT);
     registerItemAction(m_udsHandle, ACCOUNT_ID, ACTION_MARK_READ, HUB_INVOKE_TARGET,
                        "application", HUB_MIME_TYPE, HUB_ICON_MARK_READ, "Mark Read",
@@ -212,7 +212,7 @@ void HubIntegration::setAccountUnread(bool unread)
     }
     uds_account_data_t *account = uds_account_data_create();
     uds_account_data_set_id(account, ACCOUNT_ID);
-    uds_account_data_set_name(account, "Messenger10");
+    uds_account_data_set_name(account, "MessengerX");
     uds_account_data_set_description(account, "Facebook Messenger");
     uds_account_data_set_icon(account, unread ? HUB_ICON_UNREAD_FILE : HUB_ICON_FILE);
     uds_account_data_set_target_name(account, HUB_INVOKE_TARGET);

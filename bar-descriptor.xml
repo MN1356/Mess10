@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
     <id>com.NhatLee.MessengerX</id>
-    <name>Messenger10</name>
+    <name>MessengerX</name>
     <versionNumber>0.1.0</versionNumber>
     <buildId>1</buildId>
     <description>Native BlackBerry 10 Messenger client powered by Go messagix daemon.</description>
@@ -31,10 +31,10 @@
     </configuration>
 
     <entryPoint id="Messenger10">
-        <name>Messenger10</name>
+        <name>MessengerX</name>
     </entryPoint>
     <entryPoint id="Messenger10Headless">
-        <name>Messenger10 Service</name>
+        <name>MessengerX Service</name>
         <entryPointType>Qnx/Elf</entryPointType>
         <permission system="true">_sys_run_headless</permission>
         <permission system="true">_sys_headless_nostop</permission>
@@ -84,8 +84,8 @@
             <action>bb.action.MARKREAD</action>
             <action>bb.action.MARKUNREAD</action>
             <action>bb.action.DELETE</action>
-            <mime-type>application/vnd.messenger10.hub.chat</mime-type>
-            <property var="uris" value="pim:application/vnd.messenger10.hub.chat"/>
+            <mime-type>application/vnd.messengerx.hub.chat</mime-type>
+            <property var="uris" value="pim:application/vnd.messengerx.hub.chat"/>
         </filter>
         <filter>
             <action>bb.action.OPEN</action>
@@ -110,7 +110,7 @@
 
     <invoke-target id="com.NhatLee.MessengerX.service">
         <invoke-target-type>application.headless</invoke-target-type>
-        <invoke-target-name>Messenger10 Service</invoke-target-name>
+        <invoke-target-name>MessengerX Service</invoke-target-name>
         <entry-point-id>Messenger10Headless</entry-point-id>
         <filter>
             <action>com.NhatLee.MessengerX.service.START</action>
