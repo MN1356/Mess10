@@ -301,9 +301,12 @@ Sheet {
                         }
                         Container {
                             visible: backend.nativeSelectOptions.length > 0
-                            bottomPadding: 6
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            bottomPadding: ui.du(0.9)
                             Button {
                                 horizontalAlignment: HorizontalAlignment.Fill
+                                maxWidth: ui.du(100)
+                                minHeight: ui.du(8.0)
                                 text: backend.nativeSelectOptions.length > 0 ? backend.nativeSelectOptions[0].label : ""
                                 enabled: !backend.busy
                                 onClicked: {
@@ -315,9 +318,12 @@ Sheet {
                         }
                         Container {
                             visible: backend.nativeSelectOptions.length > 1
-                            bottomPadding: 6
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            bottomPadding: ui.du(0.9)
                             Button {
                                 horizontalAlignment: HorizontalAlignment.Fill
+                                maxWidth: ui.du(100)
+                                minHeight: ui.du(8.0)
                                 text: backend.nativeSelectOptions.length > 1 ? backend.nativeSelectOptions[1].label : ""
                                 enabled: !backend.busy
                                 onClicked: {
@@ -329,9 +335,12 @@ Sheet {
                         }
                         Container {
                             visible: backend.nativeSelectOptions.length > 2
-                            bottomPadding: 6
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            bottomPadding: ui.du(0.9)
                             Button {
                                 horizontalAlignment: HorizontalAlignment.Fill
+                                maxWidth: ui.du(100)
+                                minHeight: ui.du(8.0)
                                 text: backend.nativeSelectOptions.length > 2 ? backend.nativeSelectOptions[2].label : ""
                                 enabled: !backend.busy
                                 onClicked: {
@@ -343,9 +352,12 @@ Sheet {
                         }
                         Container {
                             visible: backend.nativeSelectOptions.length > 3
-                            bottomPadding: 6
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            bottomPadding: ui.du(0.9)
                             Button {
                                 horizontalAlignment: HorizontalAlignment.Fill
+                                maxWidth: ui.du(100)
+                                minHeight: ui.du(8.0)
                                 text: backend.nativeSelectOptions.length > 3 ? backend.nativeSelectOptions[3].label : ""
                                 enabled: !backend.busy
                                 onClicked: {
@@ -359,6 +371,7 @@ Sheet {
 
                     Container {
                         visible: backend.nativeStepType == "cookies"
+                        horizontalAlignment: HorizontalAlignment.Fill
                         bottomPadding: 10
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
@@ -375,6 +388,7 @@ Sheet {
                         Button {
                             topMargin: 8
                             horizontalAlignment: HorizontalAlignment.Fill
+                            maxWidth: ui.du(100)
                             text: backend.i18n.verifyCookies
                             enabled: !backend.busy
                             onClicked: {
@@ -385,6 +399,7 @@ Sheet {
 
                     Container {
                         visible: backend.nativeStepType == "recaptcha"
+                        horizontalAlignment: HorizontalAlignment.Fill
                         bottomPadding: 10
                         layout: StackLayout {
                             orientation: LayoutOrientation.TopToBottom
