@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 	"go.mau.fi/util/l10n"
@@ -939,5 +940,31 @@ func TestCallThreadSnippetPreview(t *testing.T) {
 	}
 	if len(threads) != 1 || threads[0].Snippet == "" {
 		t.Fatalf("expected non-empty call snippet in Threads(), got %+v", threads)
+	}
+}
+
+func TestSnippetBackfillEligibility(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.threads[1] = &Thread{ID: 1, Name: "HasSnippet", Snippet: "hello", LastActivityMs: 300}
+	mgr.threads[2] = &Thread{ID: 2, Name: "EmptyPlain", Snippet: "", LastActivityMs: 200}
+	mgr.threads[3] = &Thread{ID: 3, Name: "EmptyEnc", Snippet: "", Encrypted: true, LastActivityMs: 100}
+
+	first := mgr.collectSnippetBackfillTargetsLocked(20)
+	if len(first) != 1 || first[0].ID != 2 {
+		mgr.mu.Unlock()
+		t.Fatalf("expected only plain empty thread 2 while historyDevice is nil, got %+v", first)
+	}
+	if mgr.snippetBackfillTried[3] {
+		mgr.mu.Unlock()
+		t.Fatalf("expected encrypted thread 3 not to be marked tried before historyDevice is enrolled")
+	}
+
+	// Once historyDevice is enrolled, encrypted thread 3 becomes eligible while 1 and 2 are skipped.
+	mgr.historyDevice = &securehistory.Device{ID: "hist-dev-1"}
+	second := mgr.collectSnippetBackfillTargetsLocked(20)
+	mgr.mu.Unlock()
+	if len(second) != 1 || second[0].ID != 3 {
+		t.Fatalf("expected only encrypted thread 3 after historyDevice enrollment, got %+v", second)
 	}
 }

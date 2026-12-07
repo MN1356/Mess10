@@ -203,11 +203,13 @@ type Manager struct {
 	threadAvatarURL    map[int64]string
 	threadParticipants map[int64][]int64
 	threadCustomPic    map[int64]bool
-	avatarLookupsTried map[int64]bool
-	avatarInFlight     map[string]bool
-	avatarSem          chan struct{}
-	avatarBackfillMu   sync.Mutex
-	persistMu          sync.Mutex
+	avatarLookupsTried   map[int64]bool
+	avatarInFlight       map[string]bool
+	avatarSem            chan struct{}
+	avatarBackfillMu     sync.Mutex
+	snippetBackfillMu    sync.Mutex
+	snippetBackfillTried map[int64]bool
+	persistMu            sync.Mutex
 	persistStateMu     sync.Mutex
 	lastSavedCookies   map[string]string
 	messages           map[int64][]*Message
@@ -242,9 +244,10 @@ func NewManager(st *store.Store, logger zerolog.Logger, logs *logbuf.RingWriter)
 		threadAvatarURL:    make(map[int64]string),
 		threadParticipants: make(map[int64][]int64),
 		threadCustomPic:    make(map[int64]bool),
-		avatarLookupsTried: make(map[int64]bool),
-		avatarInFlight:     make(map[string]bool),
-		avatarSem:          make(chan struct{}, 4),
+		avatarLookupsTried:   make(map[int64]bool),
+		avatarInFlight:       make(map[string]bool),
+		avatarSem:            make(chan struct{}, 4),
+		snippetBackfillTried: make(map[int64]bool),
 		lastSavedCookies:   make(map[string]string),
 		messages:           make(map[int64][]*Message),
 		msgSeen:        make(map[int64]map[string]struct{}),
@@ -720,6 +723,7 @@ func (m *Manager) Logout() error {
 	m.threadCustomPic = make(map[int64]bool)
 	m.avatarLookupsTried = make(map[int64]bool)
 	m.avatarInFlight = make(map[string]bool)
+	m.snippetBackfillTried = make(map[int64]bool)
 	m.lastSavedCookies = make(map[string]string)
 	m.messages = make(map[int64][]*Message)
 	m.msgSeen = make(map[int64]map[string]struct{})
@@ -862,6 +866,7 @@ func (m *Manager) LoadMoreThreads(ctx context.Context) ([]Thread, error) {
 		m.mu.Unlock()
 		go m.persistCacheSnapshot()
 		go m.backfillMissingAvatars(false)
+		go m.backfillMissingSnippets()
 	}
 	return m.Threads()
 }
@@ -1192,6 +1197,7 @@ func (m *Manager) RestoreHistoryPIN(ctx context.Context, pin string) error {
 	}
 	m.logger.Info().Str("history_device_id", device.ID).Msg("Enrolled Messenger encrypted history device")
 	m.publishStatusLockedOut()
+	go m.backfillMissingSnippets()
 	return nil
 }
 
@@ -1269,6 +1275,7 @@ func (m *Manager) loadEncryptedHistory(ctx context.Context, threadID int64, th *
 					m.logger.Warn().Err(err).Msg("Failed to persist updated history epochs")
 				}
 			}()
+			go m.backfillMissingSnippets()
 		}
 	}
 
@@ -3187,6 +3194,7 @@ func (m *Manager) handleEvent(_ context.Context, rawEvt any) {
 		go m.connectE2EE()
 		go m.connectRPSignaling()
 		go m.backfillMissingAvatars(true)
+		go m.backfillMissingSnippets()
 		go m.syncCookiesIfChanged()
 	case *messagix.ReconnectedEvent:
 		m.mu.Lock()
@@ -3203,6 +3211,7 @@ func (m *Manager) handleEvent(_ context.Context, rawEvt any) {
 			go m.connectRPSignaling()
 		}
 		go m.backfillMissingAvatars(true)
+		go m.backfillMissingSnippets()
 		go m.syncCookiesIfChanged()
 	case *messagix.TransientDisconnectEvent:
 		errStr := ""
@@ -3529,6 +3538,100 @@ func (m *Manager) backfillMissingAvatars(_ bool) {
 			}
 		}
 		m.refreshGroupCollage(th.ID)
+	}
+}
+
+func (m *Manager) collectSnippetBackfillTargetsLocked(maxTargets int) []Thread {
+	hasHistDev := m.historyDevice != nil && m.historyDevice.ID != ""
+	ordered := m.sortedThreadsLocked()
+	var targets []Thread
+	for _, th := range ordered {
+		if strings.TrimSpace(th.Snippet) != "" {
+			continue
+		}
+		if m.snippetBackfillTried[th.ID] || len(m.messages[th.ID]) > 0 {
+			continue
+		}
+		if th.Encrypted && !hasHistDev {
+			continue
+		}
+		m.snippetBackfillTried[th.ID] = true
+		targets = append(targets, th)
+		if maxTargets > 0 && len(targets) >= maxTargets {
+			break
+		}
+	}
+	return targets
+}
+
+func (m *Manager) backfillMissingSnippets() {
+	m.snippetBackfillMu.Lock()
+	defer m.snippetBackfillMu.Unlock()
+
+	m.mu.RLock()
+	cli := m.cli
+	loggedIn := m.loggedIn
+	connected := m.connected
+	m.mu.RUnlock()
+	if !loggedIn || !connected || cli == nil {
+		return
+	}
+
+	m.mu.Lock()
+	if !m.loggedIn || m.cli != cli {
+		m.mu.Unlock()
+		return
+	}
+	targets := m.collectSnippetBackfillTargetsLocked(20)
+	m.mu.Unlock()
+	if len(targets) == 0 {
+		return
+	}
+
+	m.logger.Info().Int("targets", len(targets)).Msg("Snippet backfill: loading previews for empty threads")
+	updatedAny := false
+	for i, th := range targets {
+		m.mu.RLock()
+		stillOK := m.loggedIn && m.connected && m.cli == cli
+		curTh := m.threads[th.ID]
+		alreadyHasSnippet := curTh == nil || strings.TrimSpace(curTh.Snippet) != ""
+		m.mu.RUnlock()
+		if !stillOK {
+			break
+		}
+		if alreadyHasSnippet {
+			continue
+		}
+
+		if curTh.Encrypted {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			_, _, _ = m.loadEncryptedHistory(ctx, th.ID, curTh, false)
+			cancel()
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+			_, _, _ = m.LoadHistory(ctx, th.ID)
+			cancel()
+		}
+
+		m.mu.Lock()
+		if cur := m.threads[th.ID]; cur != nil {
+			if strings.TrimSpace(cur.Snippet) == "" {
+				cur.Snippet = m.latestMessageSnippetLocked(th.ID)
+			}
+			if strings.TrimSpace(cur.Snippet) != "" {
+				updatedAny = true
+				cp := *cur
+				m.pushEventLocked(Event{Type: "thread_update", ThreadID: cur.ID, Thread: &cp})
+			}
+		}
+		m.mu.Unlock()
+
+		if i+1 < len(targets) {
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	if updatedAny {
+		go m.persistCacheSnapshot()
 	}
 }
 
