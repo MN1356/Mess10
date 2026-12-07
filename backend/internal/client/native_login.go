@@ -314,11 +314,19 @@ func (m *Manager) convertBridgeLoginStep(step *bridgev2.LoginStep) *NativeLoginS
 	if step.UserInputParams != nil {
 		out.CanCancel = step.UserInputParams.CanCancel
 		for _, att := range step.UserInputParams.Attachments {
-			if att != nil && len(att.Content) > 0 && strings.HasPrefix(strings.ToLower(att.Info.MimeType), "image/") {
-				if p, err := saveMediaBytes(m.mediaDir(), "login-captcha-"+uuid.NewString(), att.Info.MimeType, att.Content); err == nil {
-					out.ImagePath = p
-					break
+			if att == nil || len(att.Content) == 0 {
+				continue
+			}
+			mimeLower := strings.ToLower(strings.TrimSpace(att.Info.MimeType))
+			if strings.HasPrefix(mimeLower, "image/") || string(att.Type) == "m.image" {
+				p, err := saveMediaBytes(m.mediaDir(), "login-captcha-"+uuid.NewString(), att.Info.MimeType, att.Content)
+				if err != nil {
+					m.logger.Warn().Err(err).Str("mime", att.Info.MimeType).Int("bytes", len(att.Content)).Msg("Failed to save login captcha image")
+					continue
 				}
+				m.logger.Info().Str("image_path", p).Str("mime", att.Info.MimeType).Int("bytes", len(att.Content)).Msg("Saved login captcha image")
+				out.ImagePath = p
+				break
 			}
 		}
 		for _, f := range step.UserInputParams.Fields {

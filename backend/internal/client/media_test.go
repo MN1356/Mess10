@@ -537,6 +537,33 @@ func TestNativeLoginStepConversionAndDevicePersistence(t *testing.T) {
 	if cookieStep.Type != "cookies" || cookieStep.WebviewURL != "https://m.facebook.com/login/" {
 		t.Fatalf("expected non-recaptcha cookies step to stay cookies, got: %+v", cookieStep)
 	}
+
+	var captchaPNG bytes.Buffer
+	captchaImg := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	captchaImg.Set(0, 0, color.RGBA{R: 10, G: 20, B: 30, A: 255})
+	_ = png.Encode(&captchaPNG, captchaImg)
+	captchaStep := mgr2.convertBridgeLoginStep(&bridgev2.LoginStep{
+		Type:         bridgev2.LoginStepTypeUserInput,
+		StepID:       "com.beeper.meta.login.captcha",
+		Instructions: l10n.Unlocalized("Facebook requires solving a captcha"),
+		UserInputParams: &bridgev2.LoginUserInputParams{
+			Attachments: []*bridgev2.LoginUserInputAttachment{
+				{
+					Type:    "m.image",
+					Content: captchaPNG.Bytes(),
+				},
+			},
+			Fields: []bridgev2.LoginInputDataField{
+				{ID: "captcha_code", Name: l10n.Unlocalized("Captcha code"), Type: bridgev2.LoginInputFieldTypeCaptchaCode},
+			},
+		},
+	})
+	if captchaStep.ImagePath == "" {
+		t.Fatal("expected captcha ImagePath to be saved even when attachment MimeType is empty")
+	}
+	if _, statErr := os.Stat(captchaStep.ImagePath); statErr != nil {
+		t.Fatalf("expected saved captcha image on disk: %v", statErr)
+	}
 }
 
 func TestBuildCircleAvatarPNG(t *testing.T) {

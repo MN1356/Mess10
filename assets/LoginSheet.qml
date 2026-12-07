@@ -208,11 +208,21 @@ Sheet {
                         visible: backend.nativeImageUrl.length > 0
                         bottomPadding: 12
                         horizontalAlignment: HorizontalAlignment.Center
-                        ImageView {
-                            imageSource: backend.nativeImageUrl
-                            scalingMethod: ScalingMethod.AspectFit
-                            maxWidth: 420
-                            maxHeight: 200
+                        Container {
+                            background: Color.White
+                            topPadding: ui.du(1.0)
+                            bottomPadding: ui.du(1.0)
+                            leftPadding: ui.du(1.0)
+                            rightPadding: ui.du(1.0)
+                            ImageView {
+                                imageSource: backend.nativeImageUrl
+                                loadEffect: ImageViewLoadEffect.None
+                                scalingMethod: ScalingMethod.AspectFit
+                                preferredWidth: ui.du(46)
+                                preferredHeight: ui.du(18)
+                                maxWidth: ui.du(46)
+                                maxHeight: ui.du(18)
+                            }
                         }
                     }
 
