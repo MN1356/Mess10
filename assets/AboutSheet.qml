@@ -83,6 +83,15 @@ Sheet {
                                 }
                             }
                             Label {
+                                text: (backend.language == "vi" ? "Gi\u1EA5y ph\u00E9p: " : "License: ") + "GNU AGPLv3"
+                                topMargin: ui.du(0.2)
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.SmallText
+                                    color: Color.create(backend.secondaryText)
+                                }
+                            }
+                            Label {
                                 text: ((backend.loggedIn && backend.userName.length > 0) ? backend.userName : backend.i18n.notSignedIn)
                                     + " \u00B7 "
                                     + (backend.connected ? backend.i18n.connected : backend.i18n.offline)
@@ -216,9 +225,9 @@ Sheet {
                         background: Color.create(backend.dividerColor)
                     }
 
-                    // Open-Source Libraries & References
+                    // License & Open-Source Libraries
                     Label {
-                        text: backend.language == "vi" ? "Th\u01B0 vi\u1EC7n M\u00E3 ngu\u1ED3n m\u1EDF & Tham kh\u1EA3o" : "Open-Source Libraries & References"
+                        text: backend.language == "vi" ? "Gi\u1EA5y ph\u00E9p & Th\u01B0 vi\u1EC7n M\u00E3 ngu\u1ED3n m\u1EDF" : "License & Open-Source Libraries"
                         topMargin: 0
                         bottomMargin: ui.du(0.9)
                         textStyle {
@@ -229,10 +238,14 @@ Sheet {
                     }
 
                     Label {
-                        text: "\u2022 mautrix-meta / messagix & whatsmeow \u2014 Meta & E2EE messaging protocols\n"
+                        text: "\u2022 MessengerX \u2014 GNU AGPLv3 (AGPL-3.0-or-later)\n"
+                            + "\u2022 mautrix-meta / messagix (AGPL-3.0-or-later) \u2014 Meta Lightspeed/MQTT & Vesta backup\n"
+                            + "\u2022 whatsmeow (MPL-2.0) \u2014 E2EE Armadillo / Signal protocol\n"
                             + "\u2022 Pion WebRTC (MIT) \u2014 WebRTC ICE/DTLS/SRTP media transport\n"
-                            + "\u2022 libopus (BSD) \u2014 Low-latency VoIP audio codec\n"
-                            + "\u2022 XIAZY/go-qnx (Go QNX ARMv7), BlackBerry 10 Cascades SDK & QNX Audio Manager"
+                            + "\u2022 libopus & SpeexDSP (BSD-3-Clause) \u2014 VoIP audio codec, AEC & noise suppression\n"
+                            + "\u2022 FFmpeg / libq10video (LGPL-2.1-or-later) \u2014 H.264 video decoder\n"
+                            + "\u2022 XIAZY/go-qnx (BSD-3-Clause) \u2014 Go runtime for QNX ARMv7\n"
+                            + "\u2022 BBerryLife/zalo10 (GPL-3.0) & BlackBerry 10 Cascades SDK"
                         multiline: true
                         topMargin: 0
                         bottomMargin: 0

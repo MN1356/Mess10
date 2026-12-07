@@ -38,11 +38,15 @@ MessengerX/
 ```
 
 ## Credits & References
-- [mautrix-meta](https://github.com/mautrix/meta) — Meta Lightspeed/MQTT (`messagix`) protocol and Labyrinth/Vesta encrypted backup recovery.
-- [whatsmeow](https://github.com/tulir/whatsmeow) — E2EE Armadillo / WhatsApp transport and Signal session store.
-- [XIAZY/go-qnx](https://github.com/XIAZY/go-qnx) — Go compiler and runtime port for QNX 6.6 / BlackBerry 10 ARMv7.
-- [Pion WebRTC](https://github.com/pion/webrtc) — Pure-Go WebRTC ICE/DTLS/SRTP media transport.
-- [Opus](https://github.com/xiph/opus) & [SpeexDSP](https://github.com/xiph/speexdsp) — VoIP audio codec, acoustic echo cancellation, and noise suppression.
-- [BBerryLife/zalo10](https://github.com/BBerryLife/zalo10) & BB10 community — BlackBerry 10 Cascades UI, Hub/Headless integration, and Q10 VoIP/H.264 media reference.
+- [mautrix-meta](https://github.com/mautrix/meta) (**AGPL-3.0-or-later**) — Meta Lightspeed/MQTT (`messagix`) protocol and Labyrinth/Vesta encrypted backup recovery.
+- [whatsmeow](https://github.com/tulir/whatsmeow) (**MPL-2.0**) — E2EE Armadillo / WhatsApp transport and Signal session store.
+- [XIAZY/go-qnx](https://github.com/XIAZY/go-qnx) (**BSD-3-Clause**) — Go compiler and runtime port for QNX 6.6 / BlackBerry 10 ARMv7.
+- [Pion WebRTC](https://github.com/pion/webrtc) (**MIT**) — Pure-Go WebRTC ICE/DTLS/SRTP media transport.
+- [Opus](https://github.com/xiph/opus) & [SpeexDSP](https://github.com/xiph/speexdsp) (**BSD-3-Clause**) — VoIP audio codec, acoustic echo cancellation, and noise suppression.
+- [FFmpeg](https://ffmpeg.org) (`libq10video.so`, **LGPL-2.1-or-later**) — H.264 software video decoding.
+- [BBerryLife/zalo10](https://github.com/BBerryLife/zalo10) (**GPL-3.0**) & BB10 community — BlackBerry 10 Cascades UI, Hub/Headless integration, and Q10 VoIP/H.264 media reference.
+
+## License
+**MessengerX** is licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)** — see [LICENSE](LICENSE) — as required by its direct integration with `mautrix-meta` (`AGPL-3.0-or-later`). Third-party libraries retain their respective licenses listed above.
 
 Independent open-source community project for BlackBerry 10 — not affiliated with Meta Platforms, Inc.
