@@ -1,0 +1,157 @@
+#include "memory_patch.h"
+
+#include <QDir>
+#include <QFile>
+#include <QProcessEnvironment>
+#include <QStringList>
+
+#include <fcntl.h>
+#include <unistd.h>
+
+static const char *kResultFile = "/accounts/1000/shared/documents/messenger10-memory-patch.txt";
+static const char *kAddonStart = "/var/addons/headless-mem/init/start.sh";
+static const char *kMarker = "Installation completed successfully.";
+
+MemoryPatch::MemoryPatch(QObject *parent)
+    : QObject(parent)
+    , m_installed(QFile::exists(kAddonStart))
+    , m_busy(false)
+{
+    if (QFile::exists("/base/bin/__root")) {
+        m_helper = "/base/bin/__root";
+    } else if (QFile::exists("/base/bin/u_root")) {
+        m_helper = "/base/bin/u_root";
+    } else {
+        m_headline = tr("Requires AutoRoot v4 with root enabled (/var/rootdata/use.root).");
+    }
+
+    m_process.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&m_process, SIGNAL(finished(int, QProcess::ExitStatus)),
+            this, SLOT(processFinished(int, QProcess::ExitStatus)));
+    connect(&m_process, SIGNAL(error(QProcess::ProcessError)),
+            this, SLOT(processError(QProcess::ProcessError)));
+}
+
+void MemoryPatch::fail(const QString &headline)
+{
+    m_headline = headline;
+    emit changed();
+    emit finished(false);
+}
+
+void MemoryPatch::install()
+{
+    if (m_busy) {
+        return;
+    }
+    if (m_helper.isEmpty()) {
+        fail(m_headline);
+        return;
+    }
+    const QString zip = QDir::currentPath() + "/app/native/headless-mem.zip";
+    if (!QFile::exists(zip)) {
+        fail(tr("Missing headless-mem.zip inside app package."));
+        return;
+    }
+    runRoot("L=/var/log/installer.log; n0=$(grep -c HMEM $L 2>/dev/null); "
+            "/var/rootdata/installer \"$M10_ZIP\" </dev/null; "
+            "i=0; while [ $i -lt 20 ] && [ \"$(grep -c HMEM $L 2>/dev/null)\" = \"${n0:-0}\" ]; do sleep 1; i=$((i+1)); done; "
+            "grep HMEM $L 2>/dev/null; true",
+            zip);
+}
+
+void MemoryPatch::closeAll()
+{
+    if (m_busy || m_helper.isEmpty()) {
+        return;
+    }
+    runRoot("sleep 1; slay -f messenger-daemon 2>/dev/null; slay -f Messenger10Headless 2>/dev/null; slay -f messenger10 2>/dev/null; true",
+            QString());
+}
+
+void MemoryPatch::runRoot(const QString &commands, const QString &zip)
+{
+    const QString patcher = QDir::currentPath() + "/app/native/m10-install-patcher";
+    if (!QFile::exists(patcher)) {
+        fail(tr("Missing helper m10-install-patcher inside app package."));
+        return;
+    }
+
+    QProcessEnvironment env;
+    env.insert("PATH", "/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin:/base/bin");
+    env.insert("HOME", "/root");
+    env.insert("M10_ZIP", zip);
+    env.insert("M10_CMD", commands);
+    env.insert("M10_PATCHER", patcher);
+    m_process.setProcessEnvironment(env);
+
+    m_headline.clear();
+    m_busy = true;
+    emit changed();
+
+    for (long fd = 3, max = sysconf(_SC_OPEN_MAX); fd < max; ++fd) {
+        fcntl((int)fd, F_SETFD, FD_CLOEXEC);
+    }
+
+    m_process.start(m_helper, QStringList());
+    if (!m_busy) {
+        return;
+    }
+    m_process.write(
+        "cd /\n"
+        "export M10_OUT=/var/tmp/m10-patch.$$\n"
+        "H=/var/tmp/m10-install-patcher.$$\n"
+        "cp \"$M10_PATCHER\" \"$H\" && chmod 755 \"$H\" && /proc/boot/pathtrust \"!$H\" >/dev/null 2>&1\n"
+        "if ! \"$H\" sh -c 'sh -c \"$M10_CMD\" </dev/null >\"$M10_OUT\" 2>&1; "
+        "mv \"$M10_OUT\" \"$M10_OUT.done\"' </dev/null >/dev/null 2>&1; then\n"
+        "echo \"Could not start commands via m10-install-patcher.\"\n"
+        "rm -f \"$H\"\n"
+        "exit\n"
+        "fi\n"
+        "rm -f \"$H\"\n"
+        "while [ ! -f \"$M10_OUT.done\" ]; do sleep 1; done\n"
+        "cat \"$M10_OUT.done\"\n"
+        "rm -f \"$M10_OUT.done\"\n");
+    m_process.closeWriteChannel();
+}
+
+void MemoryPatch::processFinished(int exitCode, QProcess::ExitStatus status)
+{
+    Q_UNUSED(exitCode);
+    Q_UNUSED(status);
+    if (!m_busy) {
+        return;
+    }
+
+    const QByteArray data = m_process.readAll();
+    const QString text = QString::fromUtf8(data);
+    const bool ok = text.contains(kMarker);
+
+    QFile file(kResultFile);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(data);
+        file.close();
+    }
+
+    if (text.trimmed().isEmpty()) {
+        m_headline = tr("Root helper returned no output. Check /var/rootdata/use.root.");
+    } else if (ok) {
+        m_headline = tr("Installed. Close Messenger10 once to apply 128 MB cap.");
+    } else {
+        m_headline = tr("Did not complete. Details saved to Documents/messenger10-memory-patch.txt.");
+    }
+
+    m_installed = QFile::exists(kAddonStart);
+    m_busy = false;
+    emit changed();
+    emit finished(ok);
+}
+
+void MemoryPatch::processError(QProcess::ProcessError error)
+{
+    if (error != QProcess::FailedToStart || !m_busy) {
+        return;
+    }
+    m_busy = false;
+    fail(tr("Could not start root helper %1.").arg(m_helper));
+}

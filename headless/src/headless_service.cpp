@@ -17,6 +17,7 @@
 
 #include <cstring>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 using namespace bb::data;
@@ -135,10 +136,18 @@ void HeadlessService::startDaemon()
              << "exists=" << exeInfo.exists()
              << "exec=" << exeInfo.isExecutable();
 
+    int capMiB = 30;
+    struct rlimit rl;
+    if (::getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur > 0) {
+        capMiB = (int)(rl.rlim_cur / (1024 * 1024));
+    }
+    const int goLimitMiB = qMax(20, (capMiB * 4) / 5);
+
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("SSL_CERT_FILE", certPath);
-    env.insert("GOMEMLIMIT", "22MiB");
+    env.insert("GOMEMLIMIT", QString("%1MiB").arg(goLimitMiB));
     env.insert("GOGC", "50");
+    qDebug() << "Headless RLIMIT_DATA=" << capMiB << "MiB, GOMEMLIMIT=" << goLimitMiB << "MiB";
     m_daemon->setProcessEnvironment(env);
 
     QStringList args;

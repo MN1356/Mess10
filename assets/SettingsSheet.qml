@@ -310,6 +310,95 @@ Sheet {
                     rightPadding: ui.du(2.0)
                     topPadding: ui.du(1.4)
                     bottomPadding: ui.du(1.4)
+                    opacity: memoryPatch.busy ? 0.6 : 1.0
+                    layout: StackLayout {
+                        orientation: LayoutOrientation.LeftToRight
+                    }
+                    gestureHandlers: [
+                        TapHandler {
+                            onTapped: {
+                                if (!memoryPatch.busy) {
+                                    memoryPatch.install();
+                                }
+                            }
+                        }
+                    ]
+
+                    ImageView {
+                        imageSource: "asset:///icons/ic_settings.png"
+                        filterColor: Color.create("#0084FF")
+                        loadEffect: ImageViewLoadEffect.None
+                        preferredWidth: ui.du(5.4)
+                        preferredHeight: ui.du(5.4)
+                        verticalAlignment: VerticalAlignment.Center
+                    }
+
+                    Container {
+                        leftPadding: ui.du(1.6)
+                        verticalAlignment: VerticalAlignment.Center
+                        layoutProperties: StackLayoutProperties {
+                            spaceQuota: 1
+                        }
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        Label {
+                            text: "Headless Memory Patch (128 MB)"
+                            topMargin: 0
+                            bottomMargin: 0
+                            textStyle {
+                                base: SystemDefaults.TextStyles.TitleText
+                                color: Color.create(backend.primaryText)
+                            }
+                        }
+                        Label {
+                            text: memoryPatch.busy
+                                ? "Installing patch..."
+                                : (memoryPatch.headline.length > 0
+                                    ? memoryPatch.headline
+                                    : (memoryPatch.installed
+                                        ? "Installed (128 MB cap). Tap to reinstall or close app below."
+                                        : (memoryPatch.rootAvailable
+                                            ? "Stock cap is 30 MB. Tap to install 128 MB root patch."
+                                            : "Requires AutoRoot v4 (/var/rootdata/use.root).")))
+                            multiline: true
+                            topMargin: ui.du(0.3)
+                            bottomMargin: 0
+                            textStyle {
+                                base: SystemDefaults.TextStyles.SmallText
+                                color: Color.create(backend.secondaryText)
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    text: "Close Messenger10 to Apply"
+                    visible: memoryPatch.installed && memoryPatch.rootAvailable && !memoryPatch.busy
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    leftMargin: ui.du(2.0)
+                    rightMargin: ui.du(2.0)
+                    topMargin: 0
+                    bottomMargin: ui.du(1.2)
+                    onClicked: {
+                        memoryPatch.closeAll();
+                    }
+                }
+
+                Container {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    leftMargin: ui.du(2.0)
+                    rightMargin: ui.du(2.0)
+                    preferredHeight: ui.px(1)
+                    background: Color.create(backend.dividerColor)
+                }
+
+                Container {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    leftPadding: ui.du(2.0)
+                    rightPadding: ui.du(2.0)
+                    topPadding: ui.du(1.4)
+                    bottomPadding: ui.du(1.4)
                     layout: StackLayout {
                         orientation: LayoutOrientation.LeftToRight
                     }
