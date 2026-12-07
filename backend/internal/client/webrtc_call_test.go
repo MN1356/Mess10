@@ -176,3 +176,54 @@ func TestMergeRemoteSDPUpdateAndPionRenegotiation(t *testing.T) {
 		t.Fatalf("expected audio transceiver mid=3 after renegotiation")
 	}
 }
+
+func TestSummarizeVideoSDP(t *testing.T) {
+	sdp := strings.Join([]string{
+		"v=0",
+		"m=audio 9 UDP/TLS/RTP/SAVPF 111",
+		"a=mid:0",
+		"a=rtpmap:111 opus/48000/2",
+		"m=video 9 UDP/TLS/RTP/SAVPF 108 96",
+		"a=mid:1",
+		"a=sendonly",
+		"a=rtpmap:108 H264/90000",
+		"a=fmtp:108 profile-level-id=42e01f;packetization-mode=1",
+		"a=rtcp-fb:108 nack",
+		"a=ssrc:12345 cname:peer",
+	}, "\r\n")
+
+	got := summarizeVideoSDP(sdp)
+	for _, want := range []string{"m=video 9 UDP/TLS/RTP/SAVPF 108 96", "a=mid:1", "a=sendonly", "a=rtpmap:108 H264/90000", "a=fmtp:108", "a=ssrc:12345"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("summarizeVideoSDP missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "opus/48000") || strings.Contains(got, "rtcp-fb") {
+		t.Fatalf("summarizeVideoSDP included unexpected line: %q", got)
+	}
+}
+
+func TestReassembleH264FUA(t *testing.T) {
+	if _, ok := reassembleH264FUA([][]byte{{0x65, 0x01, 0x02}}); ok {
+		t.Fatalf("expected false for single-NAL packet without FU-A")
+	}
+
+	// FU-A fragments for NAL header (0x60 | 0x05) = 0x65 (IDR slice): ind=0x7c, hdr start=0x85, end=0x45.
+	got, ok := reassembleH264FUA([][]byte{
+		{0x7c, 0x85, 0xaa, 0xbb},
+		{0x7c, 0x05, 0xcc},
+		{0x7c, 0x45, 0xdd, 0xee},
+	})
+	if !ok {
+		t.Fatalf("expected FU-A reassembly to succeed")
+	}
+	want := []byte{0x65, 0xaa, 0xbb, 0xcc, 0xdd, 0xee}
+	if len(got) != len(want) {
+		t.Fatalf("reassembled len = %d, want %d (%x)", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("byte %d = 0x%02x, want 0x%02x", i, got[i], want[i])
+		}
+	}
+}

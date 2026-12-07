@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/go-querystring/query"
 	"github.com/google/uuid"
+	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
@@ -520,6 +521,7 @@ func (m *Manager) negotiateJoin(ctx context.Context, active *activeCallState, in
 		Bool("outgoing", outgoing).
 		Int("answer_sdp_len", len(resp.JoinSDP)).
 		Int("peer_e2ee_bundles", len(resp.PeerE2eeBundles)).
+		Str("video_sdp", summarizeVideoSDP(resp.JoinSDP)).
 		Msg("WebRTC JoinResponse applied")
 
 	return &callCopy, nil
@@ -715,6 +717,10 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		codec := track.Codec()
+		if track.Kind() == webrtc.RTPCodecTypeVideo {
+			m.probeVideoTrack(track, pc, sframe)
+			return
+		}
 		m.logger.Info().
 			Str("kind", track.Kind().String()).
 			Str("mime", codec.MimeType).
@@ -724,7 +730,6 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 
 		var okCount atomic.Uint64
 		var errCount atomic.Uint64
-		isAudio := track.Kind() == webrtc.RTPCodecTypeAudio
 		for {
 			pkt, _, readErr := track.ReadRTP()
 			if readErr != nil {
@@ -733,7 +738,7 @@ func (m *Manager) createOfferPeerConnection(turn *RTCTurnInfo, streamID string, 
 				}
 				return
 			}
-			if !isAudio || sframe == nil {
+			if sframe == nil {
 				continue
 			}
 			opus, kid, ctr, decErr := sframe.DecryptFrame(pkt.Payload)
@@ -834,6 +839,7 @@ func (m *Manager) applyJoinRemoteOffer(pc *webrtc.PeerConnection, joinSDP, remot
 		Int("remote_offer_len", len(remoteOfferSDP)).
 		Bool("ice_creds_rewritten", rewritten).
 		Strs("transceivers", txDirs).
+		Str("video_sdp", summarizeVideoSDP(remoteOfferSDP)).
 		Msg("WebRTC JoinResponse remote offer applied")
 }
 
@@ -895,6 +901,7 @@ func (m *Manager) applyRemoteSDPUpdate(active *activeCallState, updates map[int3
 		Int("remote_offer_len", len(remoteOfferSDP)).
 		Bool("ice_creds_rewritten", rewritten).
 		Strs("transceivers", txDirs).
+		Str("video_sdp", summarizeVideoSDP(remoteOfferSDP)).
 		Msg("WebRTC media update applied")
 }
 
@@ -1147,6 +1154,215 @@ func (m *Manager) WriteCallAudioTx(ctx context.Context, r io.Reader) error {
 				Int("enc_len", len(encrypted)).
 				Msg("WebRTC audio TX sent")
 		}
+	}
+}
+
+func summarizeVideoSDP(sdp string) string {
+	var out []string
+	inVideo := false
+	for _, raw := range strings.Split(sdp, "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "m=") {
+			inVideo = strings.HasPrefix(line, "m=video")
+			if inVideo {
+				out = append(out, line)
+			}
+			continue
+		}
+		if !inVideo {
+			continue
+		}
+		if strings.HasPrefix(line, "a=mid:") ||
+			strings.HasPrefix(line, "a=rtpmap:") ||
+			strings.HasPrefix(line, "a=fmtp:") ||
+			strings.HasPrefix(line, "a=ssrc:") ||
+			line == "a=sendonly" ||
+			line == "a=sendrecv" ||
+			line == "a=recvonly" ||
+			line == "a=inactive" {
+			out = append(out, line)
+		}
+	}
+	res := strings.Join(out, " | ")
+	if len(res) > 420 {
+		return res[:420] + "..."
+	}
+	return res
+}
+
+// reassembleH264FUA reassembles RFC 6184 Type-28 FU-A packet payloads into a single NAL payload.
+func reassembleH264FUA(pkts [][]byte) ([]byte, bool) {
+	if len(pkts) == 0 {
+		return nil, false
+	}
+	hasFUA := false
+	for _, p := range pkts {
+		if len(p) >= 2 && (p[0]&0x1f) == 28 {
+			hasFUA = true
+			break
+		}
+	}
+	if !hasFUA {
+		return nil, false
+	}
+	var out bytes.Buffer
+	for _, p := range pkts {
+		if len(p) >= 2 && (p[0]&0x1f) == 28 {
+			fuInd := p[0]
+			fuHdr := p[1]
+			startBit := (fuHdr & 0x80) != 0
+			if startBit {
+				nalHdr := (fuInd & 0xe0) | (fuHdr & 0x1f)
+				out.WriteByte(nalHdr)
+			}
+			out.Write(p[2:])
+		} else {
+			out.Write(p)
+		}
+	}
+	return out.Bytes(), true
+}
+
+func sliceHex(b []byte, limit int, fromEnd bool) string {
+	if len(b) == 0 {
+		return ""
+	}
+	if len(b) > limit {
+		if fromEnd {
+			b = b[len(b)-limit:]
+		} else {
+			b = b[:limit]
+		}
+	}
+	return hex.EncodeToString(b)
+}
+
+func (m *Manager) probeVideoTrack(track *webrtc.TrackRemote, pc *webrtc.PeerConnection, sframe *sframeKeyRing) {
+	codec := track.Codec()
+	ssrc := uint32(track.SSRC())
+	m.logger.Info().
+		Str("mime", codec.MimeType).
+		Uint8("pt", uint8(track.PayloadType())).
+		Uint32("ssrc", ssrc).
+		Str("id", track.ID()).
+		Str("stream_id", track.StreamID()).
+		Str("rid", track.RID()).
+		Msg("WebRTC remote video track")
+
+	if pc != nil && ssrc != 0 {
+		if err := pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: ssrc}}); err != nil {
+			m.logger.Warn().Err(err).Uint32("ssrc", ssrc).Msg("WebRTC video initial PLI failed")
+		} else {
+			m.logger.Info().Uint32("ssrc", ssrc).Msg("WebRTC video sent initial RTCP PLI")
+		}
+	}
+
+	const maxFrameBuf = 256 * 1024
+	const maxFramePkts = 128
+
+	var pktCount uint64
+	var frameCount uint64
+	var curTS uint32
+	var hasCurTS bool
+	var framePkts [][]byte
+	var frameBytes int
+
+	for {
+		pkt, _, readErr := track.ReadRTP()
+		if readErr != nil {
+			if !errors.Is(readErr, io.EOF) {
+				m.logger.Debug().Err(readErr).Msg("WebRTC video track read ended")
+			}
+			return
+		}
+		pktCount++
+		if pktCount <= 10 || pktCount%100 == 0 {
+			m.logger.Info().
+				Uint64("n", pktCount).
+				Uint16("seq", pkt.SequenceNumber).
+				Uint32("ts", pkt.Timestamp).
+				Bool("marker", pkt.Marker).
+				Uint8("pt", pkt.PayloadType).
+				Int("len", len(pkt.Payload)).
+				Str("hex_prefix", sliceHex(pkt.Payload, 24, false)).
+				Str("hex_suffix", sliceHex(pkt.Payload, 16, true)).
+				Msg("WebRTC video RTP probe")
+		}
+
+		if sframe != nil && pktCount <= 10 {
+			if plain, kid, ctr, decErr := sframe.DecryptFrame(pkt.Payload); decErr == nil {
+				m.logger.Info().
+					Uint64("n", pktCount).
+					Uint64("kid", kid).
+					Uint64("ctr", ctr).
+					Int("plain_len", len(plain)).
+					Str("plain_hex", sliceHex(plain, 24, false)).
+					Msg("WebRTC video per-packet SFrame OK")
+			}
+		}
+
+		if hasCurTS && pkt.Timestamp != curTS {
+			framePkts = nil
+			frameBytes = 0
+		}
+		curTS = pkt.Timestamp
+		hasCurTS = true
+		if len(pkt.Payload) > 0 && len(framePkts) < maxFramePkts && frameBytes+len(pkt.Payload) <= maxFrameBuf {
+			cp := make([]byte, len(pkt.Payload))
+			copy(cp, pkt.Payload)
+			framePkts = append(framePkts, cp)
+			frameBytes += len(cp)
+		}
+
+		if !pkt.Marker {
+			continue
+		}
+
+		frameCount++
+		if sframe != nil && len(framePkts) > 0 && (frameCount <= 5 || frameCount%50 == 0) {
+			rawConcat := bytes.Join(framePkts, nil)
+			if plain, kid, ctr, decErr := sframe.DecryptFrame(rawConcat); decErr == nil {
+				m.logger.Info().
+					Uint64("frame", frameCount).
+					Str("mode", "raw_concat").
+					Int("pkts", len(framePkts)).
+					Uint64("kid", kid).
+					Uint64("ctr", ctr).
+					Int("plain_len", len(plain)).
+					Str("plain_hex", sliceHex(plain, 24, false)).
+					Msg("WebRTC video frame SFrame OK")
+			} else if fua, ok := reassembleH264FUA(framePkts); ok {
+				if plain2, kid2, ctr2, decErr2 := sframe.DecryptFrame(fua); decErr2 == nil {
+					m.logger.Info().
+						Uint64("frame", frameCount).
+						Str("mode", "fua").
+						Int("pkts", len(framePkts)).
+						Uint64("kid", kid2).
+						Uint64("ctr", ctr2).
+						Int("plain_len", len(plain2)).
+						Str("plain_hex", sliceHex(plain2, 24, false)).
+						Msg("WebRTC video frame SFrame OK")
+				} else {
+					m.logger.Debug().
+						Uint64("frame", frameCount).
+						Int("pkts", len(framePkts)).
+						Int("raw_len", len(rawConcat)).
+						Err(decErr).
+						AnErr("fua_err", decErr2).
+						Msg("WebRTC video frame SFrame decrypt failed")
+				}
+			} else {
+				m.logger.Debug().
+					Uint64("frame", frameCount).
+					Int("pkts", len(framePkts)).
+					Int("raw_len", len(rawConcat)).
+					Err(decErr).
+					Msg("WebRTC video frame SFrame decrypt failed")
+			}
+		}
+		framePkts = nil
+		frameBytes = 0
+		hasCurTS = false
 	}
 }
 
