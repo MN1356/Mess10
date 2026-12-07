@@ -141,6 +141,17 @@ func unescapeH264RBSP(in []byte) []byte {
 
 // DecryptFrameWithOptions verifies and decrypts a Meta SFrame media frame with optional unencrypted H.264 prefix and RBSP unescaping.
 func (r *sframeKeyRing) DecryptFrameWithOptions(pkt []byte, prefixLen int, aadWithPrefix bool, unescapeRBSP bool) ([]byte, uint64, uint64, error) {
+	aadMode := 0
+	if aadWithPrefix {
+		aadMode = 1
+	}
+	return r.decryptFrameAdvanced(pkt, prefixLen, sframeTagLen, aadMode, unescapeRBSP)
+}
+
+func (r *sframeKeyRing) decryptFrameAdvanced(pkt []byte, prefixLen, tagLen, aadMode int, unescapeRBSP bool) ([]byte, uint64, uint64, error) {
+	if tagLen <= 0 {
+		tagLen = sframeTagLen
+	}
 	if prefixLen < 0 || prefixLen >= len(pkt) {
 		return nil, 0, 0, errors.New("sframe invalid prefix length")
 	}
@@ -158,23 +169,32 @@ func (r *sframeKeyRing) DecryptFrameWithOptions(pkt []byte, prefixLen int, aadWi
 		return nil, kid, ctr, err
 	}
 	ctAndTag := body[:len(body)-tlen]
-	if len(ctAndTag) < sframeTagLen {
+	if len(ctAndTag) < tagLen {
 		return nil, kid, ctr, errors.New("sframe frame shorter than tag")
 	}
-	ct := ctAndTag[:len(ctAndTag)-sframeTagLen]
-	tag := ctAndTag[len(ctAndTag)-sframeTagLen:]
+	ct := ctAndTag[:len(ctAndTag)-tagLen]
+	tag := ctAndTag[len(ctAndTag)-tagLen:]
 	trailer := body[len(body)-tlen:]
 
-	aad := trailer
-	if aadWithPrefix && prefixLen > 0 {
+	var aad []byte
+	switch aadMode {
+	case 1: // prefix + trailer
 		aad = make([]byte, prefixLen+len(trailer))
 		copy(aad, prefix)
 		copy(aad[prefixLen:], trailer)
+	case 2: // trailer + prefix
+		aad = make([]byte, len(trailer)+prefixLen)
+		copy(aad, trailer)
+		copy(aad[len(trailer):], prefix)
+	case 3: // empty AAD
+		aad = nil
+	default: // 0: trailer only
+		aad = trailer
 	}
 
 	nonce := sframeNonce(entry.salt, ctr)
 	expected := gcmTag(entry.blk, nonce[:], aad, ct)
-	if subtle.ConstantTimeCompare(expected[:sframeTagLen], tag) != 1 {
+	if subtle.ConstantTimeCompare(expected[:tagLen], tag) != 1 {
 		return nil, kid, ctr, errors.New("sframe authentication failed")
 	}
 

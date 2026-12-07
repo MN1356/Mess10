@@ -879,9 +879,8 @@ void CallAudioPlayer::run()
                     playSt.status == SND_PCM_STATUS_OVERRUN ||
                     playSt.status >= SND_PCM_STATUS_ERROR) {
                     needPlayRecover = true;
-                } else if (!playNeedsPriming && playSt.status == SND_PCM_STATUS_RUNNING &&
-                           static_cast<int>(playSt.underrun) > lastPlayUnderrun) {
-                    needPlayRecover = true;
+                } else if (playSt.status == SND_PCM_STATUS_RUNNING) {
+                    lastPlayUnderrun = static_cast<int>(playSt.underrun);
                 }
             }
             if (needPlayRecover) {
@@ -1120,7 +1119,7 @@ void CallAudioPlayer::run()
             }
 
             // 4. Anti-underrun safety floor: prevent SND_PCM_STOP_ROLLOVER DMA ring from looping stale audio
-            if (playRunning && hwLeadMs < 18 && pcmAcc.size() < frag16k) {
+            if (playRunning && hwLeadMs < 45 && pcmAcc.size() < frag16k) {
                 QByteArray padBytes(frag16k, 0);
                 opus_int16 *padPtr = reinterpret_cast<opus_int16 *>(padBytes.data());
                 int padSamples = frag16k / static_cast<int>(sizeof(opus_int16));
