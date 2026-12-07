@@ -1536,8 +1536,6 @@ func (m *Manager) Send(ctx context.Context, threadID int64, text, replyToID stri
 	th := m.threads[threadID]
 	isEncrypted := th != nil && th.Encrypted
 	cli := m.cli
-	e2ee := m.e2eeCli
-	e2eeReady := m.e2eeConnected
 	userID := m.userID
 	userName := m.userName
 	var replySender, replyText string
@@ -1556,10 +1554,7 @@ func (m *Manager) Send(ctx context.Context, threadID int64, text, replyToID stri
 	m.mu.RUnlock()
 
 	if isEncrypted {
-		if e2ee == nil || !e2eeReady {
-			return nil, fmt.Errorf("%w: E2EE connection not ready", ErrNotConnected)
-		}
-		return m.sendE2EE(ctx, e2ee, th, userID, userName, text, replyToID, replySender, replyText)
+		return m.sendE2EE(ctx, th, userID, userName, text, replyToID, replySender, replyText)
 	}
 
 	if err := cli.WaitUntilCanSendMessages(ctx, connectWaitTimeout); err != nil {
@@ -1684,7 +1679,11 @@ func (m *Manager) SendMediaWithOptions(ctx context.Context, threadID int64, file
 	var msgID string
 	if isEncrypted {
 		if e2ee == nil || !e2eeReady {
-			return nil, fmt.Errorf("%w: E2EE connection not ready", ErrNotConnected)
+			var waitErr error
+			e2ee, waitErr = m.waitForE2EE(ctx, 8*time.Second)
+			if waitErr != nil {
+				return nil, waitErr
+			}
 		}
 		mediaType := whatsmeow.MediaDocument
 		if media.isImage {
@@ -1720,7 +1719,7 @@ func (m *Manager) SendMediaWithOptions(ctx context.Context, threadID int64, file
 				},
 			},
 		}
-		if _, err := e2ee.SendFBMessage(ctx, chatJID, waMsg, &waMsgApplication.MessageApplication_Metadata{}, whatsmeow.SendRequestExtra{
+		if _, err := m.sendFBMessageWithRetry(ctx, chatJID, waMsg, &waMsgApplication.MessageApplication_Metadata{}, whatsmeow.SendRequestExtra{
 			ID: msgID,
 		}); err != nil {
 			return nil, fmt.Errorf("send E2EE media: %w", err)
@@ -1914,8 +1913,6 @@ func (m *Manager) React(ctx context.Context, threadID int64, messageID, emoji st
 	isEncrypted := th.Encrypted
 	threadType := th.ThreadType
 	cli := m.cli
-	e2ee := m.e2eeCli
-	e2eeReady := m.e2eeConnected
 	connected := m.connected
 	m.mu.Unlock()
 
@@ -1925,9 +1922,6 @@ func (m *Manager) React(ctx context.Context, threadID int64, messageID, emoji st
 		return nil
 	}
 	if isEncrypted {
-		if e2ee == nil || !e2eeReady {
-			return fmt.Errorf("%w: E2EE connection not ready", ErrNotConnected)
-		}
 		server := waTypes.MessengerServer
 		if threadType == int64(table.ENCRYPTED_OVER_WA_GROUP) {
 			server = waTypes.GroupServer
@@ -1962,7 +1956,7 @@ func (m *Manager) React(ctx context.Context, threadID int64, messageID, emoji st
 			},
 		}
 		reactID := strconv.FormatInt(methods.GenerateEpochID()&^(0x1f<<17), 10)
-		if _, err := e2ee.SendFBMessage(ctx, chatJID, waMsg, nil, whatsmeow.SendRequestExtra{
+		if _, err := m.sendFBMessageWithRetry(ctx, chatJID, waMsg, nil, whatsmeow.SendRequestExtra{
 			ID: reactID,
 		}); err != nil {
 			m.logger.Warn().Err(err).Int64("thread_id", threadID).Str("message_id", messageID).Msg("Send E2EE reaction failed")
@@ -2038,8 +2032,6 @@ func (m *Manager) Unsend(ctx context.Context, threadID int64, messageID string) 
 	isEncrypted := th.Encrypted
 	threadType := th.ThreadType
 	cli := m.cli
-	e2ee := m.e2eeCli
-	e2eeReady := m.e2eeConnected
 	connected := m.connected
 	m.mu.Unlock()
 
@@ -2049,9 +2041,6 @@ func (m *Manager) Unsend(ctx context.Context, threadID int64, messageID string) 
 		return nil
 	}
 	if isEncrypted {
-		if e2ee == nil || !e2eeReady {
-			return fmt.Errorf("%w: E2EE connection not ready", ErrNotConnected)
-		}
 		server := waTypes.MessengerServer
 		if threadType == int64(table.ENCRYPTED_OVER_WA_GROUP) {
 			server = waTypes.GroupServer
@@ -2078,7 +2067,7 @@ func (m *Manager) Unsend(ctx context.Context, threadID int64, messageID string) 
 			},
 		}
 		revokeID := strconv.FormatInt(methods.GenerateEpochID(), 10)
-		if _, err := e2ee.SendFBMessage(ctx, chatJID, waMsg, &waMsgApplication.MessageApplication_Metadata{}, whatsmeow.SendRequestExtra{
+		if _, err := m.sendFBMessageWithRetry(ctx, chatJID, waMsg, &waMsgApplication.MessageApplication_Metadata{}, whatsmeow.SendRequestExtra{
 			ID: revokeID,
 		}); err != nil {
 			m.logger.Warn().Err(err).Int64("thread_id", threadID).Str("message_id", messageID).Msg("Send E2EE unsend failed")
@@ -2169,9 +2158,90 @@ func (m *Manager) Logs() string {
 	return m.logs.String()
 }
 
+func isRetryableE2EESendErr(parentCtx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, whatsmeow.ErrMessageTimedOut) ||
+		errors.Is(err, whatsmeow.ErrNotConnected) ||
+		errors.Is(err, whatsmeow.ErrIQTimedOut) ||
+		strings.Contains(err.Error(), "timed out waiting for message send response") {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) && (parentCtx == nil || parentCtx.Err() == nil) {
+		return true
+	}
+	return false
+}
+
+func (m *Manager) waitForE2EE(ctx context.Context, timeout time.Duration) (*whatsmeow.Client, error) {
+	deadline := time.After(timeout)
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+
+	triggeredConnect := false
+	for {
+		m.mu.RLock()
+		e2ee := m.e2eeCli
+		ready := m.e2eeConnected
+		loggedIn := m.loggedIn
+		cli := m.cli
+		m.mu.RUnlock()
+
+		if e2ee != nil && ready {
+			return e2ee, nil
+		}
+		if loggedIn && cli != nil && e2ee == nil && !triggeredConnect {
+			triggeredConnect = true
+			go m.connectE2EE()
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline:
+			return nil, fmt.Errorf("%w: E2EE connection not ready", ErrNotConnected)
+		case <-ticker.C:
+		}
+	}
+}
+
+func (m *Manager) sendFBMessageWithRetry(
+	ctx context.Context,
+	chatJID waTypes.JID,
+	waMsg *waConsumerApplication.ConsumerApplication,
+	appMeta *waMsgApplication.MessageApplication_Metadata,
+	extra whatsmeow.SendRequestExtra,
+) (whatsmeow.SendResponse, error) {
+	e2ee, err := m.waitForE2EE(ctx, 8*time.Second)
+	if err != nil {
+		return whatsmeow.SendResponse{}, err
+	}
+	attemptCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	resp, sendErr := e2ee.SendFBMessage(attemptCtx, chatJID, waMsg, appMeta, extra)
+	cancel()
+	if sendErr == nil || !isRetryableE2EESendErr(ctx, sendErr) {
+		return resp, sendErr
+	}
+
+	m.logger.Warn().
+		Err(sendErr).
+		Stringer("chat_jid", chatJID).
+		Str("msg_id", extra.ID).
+		Msg("E2EE send timed out or disconnected, reconnecting and retrying once")
+	m.ReconnectE2EE()
+
+	e2ee2, waitErr := m.waitForE2EE(ctx, 8*time.Second)
+	if waitErr != nil {
+		return whatsmeow.SendResponse{}, sendErr
+	}
+	retryCtx, cancel2 := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel2()
+	return e2ee2.SendFBMessage(retryCtx, chatJID, waMsg, appMeta, extra)
+}
+
 func (m *Manager) sendE2EE(
 	ctx context.Context,
-	e2ee *whatsmeow.Client,
 	th *Thread,
 	userID int64,
 	userName string,
@@ -2210,7 +2280,7 @@ func (m *Manager) sendE2EE(
 		}
 	}
 	m.logger.Info().Stringer("chat_jid", chatJID).Int64("thread_type", th.ThreadType).Msg("Sending E2EE message")
-	resp, err := e2ee.SendFBMessage(ctx, chatJID, waMsg, appMeta, whatsmeow.SendRequestExtra{
+	resp, err := m.sendFBMessageWithRetry(ctx, chatJID, waMsg, appMeta, whatsmeow.SendRequestExtra{
 		ID: msgID,
 	})
 	if err != nil {
@@ -2471,8 +2541,16 @@ func (m *Manager) handleWAEvent(rawEvt any) {
 				m.applyContactPresenceLocked(cid, !evt.Unavailable, lastMs, true)
 				m.mu.Unlock()
 			}
-		case *events.Receipt, *events.KeepAliveTimeout, *events.KeepAliveRestored:
+		case *events.Receipt:
 			// High-volume non-call events; skip.
+		case *events.KeepAliveTimeout:
+			m.logger.Warn().Int("error_count", evt.ErrorCount).Time("last_success", evt.LastSuccess).Msg("E2EE keepalive timeout")
+			if evt.ErrorCount >= 2 {
+				m.logger.Warn().Int("error_count", evt.ErrorCount).Msg("E2EE keepalive stalled, forcing reconnect")
+				go m.ReconnectE2EE()
+			}
+		case *events.KeepAliveRestored:
+			m.logger.Info().Msg("E2EE keepalive restored")
 		default:
 			m.logger.Info().Type("event_type", rawEvt).Msg("WA call probe: unhandled E2EE event")
 		}

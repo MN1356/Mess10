@@ -2,6 +2,8 @@ package client
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -989,5 +991,33 @@ func TestSnippetBackfillEligibility(t *testing.T) {
 	mgr.mu.Unlock()
 	if len(second) != 1 || second[0].ID != 3 {
 		t.Fatalf("expected only encrypted thread 3 after historyDevice enrollment, got %+v", second)
+	}
+}
+
+func TestIsRetryableE2EESendErr(t *testing.T) {
+	liveCtx := context.Background()
+	if !isRetryableE2EESendErr(liveCtx, whatsmeow.ErrMessageTimedOut) {
+		t.Fatal("expected ErrMessageTimedOut to be retryable")
+	}
+	if !isRetryableE2EESendErr(liveCtx, whatsmeow.ErrNotConnected) {
+		t.Fatal("expected ErrNotConnected to be retryable")
+	}
+	if !isRetryableE2EESendErr(liveCtx, whatsmeow.ErrIQTimedOut) {
+		t.Fatal("expected ErrIQTimedOut to be retryable")
+	}
+	if !isRetryableE2EESendErr(liveCtx, context.DeadlineExceeded) {
+		t.Fatal("expected attempt DeadlineExceeded with live parent ctx to be retryable")
+	}
+
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if isRetryableE2EESendErr(canceledCtx, context.DeadlineExceeded) {
+		t.Fatal("expected DeadlineExceeded with canceled parent ctx NOT to be retryable")
+	}
+	if isRetryableE2EESendErr(liveCtx, whatsmeow.ErrNotLoggedIn) {
+		t.Fatal("expected ErrNotLoggedIn NOT to be retryable")
+	}
+	if isRetryableE2EESendErr(liveCtx, errors.New("other error")) {
+		t.Fatal("expected generic error NOT to be retryable")
 	}
 }
