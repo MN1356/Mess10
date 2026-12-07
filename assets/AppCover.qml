@@ -31,7 +31,7 @@ SceneCover {
                 }
 
                 Label {
-                    text: !backend.loggedIn ? "Messenger10" : (backend.unreadTotal > 0 ? ("" + backend.unreadTotal) : backend.i18n.allCaughtUp)
+                    text: !backend.loggedIn ? "MessengerX" : (backend.unreadTotal > 0 ? ("" + backend.unreadTotal) : backend.i18n.allCaughtUp)
                     topMargin: 0
                     bottomMargin: 0
                     textStyle {

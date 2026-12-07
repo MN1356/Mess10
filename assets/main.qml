@@ -137,7 +137,7 @@ NavigationPane {
         }
 
         titleBar: TitleBar {
-            title: backend.loggedIn ? (backend.userName.length > 0 ? backend.userName : backend.i18n.chats) : "Messenger10"
+            title: backend.loggedIn ? (backend.userName.length > 0 ? backend.userName : backend.i18n.chats) : "MessengerX"
             scrollBehavior: TitleBarScrollBehavior.Sticky
         }
 
@@ -332,7 +332,7 @@ NavigationPane {
 
                 Label {
                     topMargin: ui.du(1.8)
-                    text: "Messenger10"
+                    text: "MessengerX"
                     horizontalAlignment: HorizontalAlignment.Center
                     textStyle {
                         fontSize: FontSize.XLarge

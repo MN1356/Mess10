@@ -2918,7 +2918,7 @@ void Backend::openFile(const QString &path, const QString &fileName, const QStri
     }
 
     QString invokePath = localPath;
-    QString sharedDir = "/accounts/1000/shared/downloads/Messenger10";
+    QString sharedDir = "/accounts/1000/shared/downloads/MessengerX";
     if (QDir().mkpath(sharedDir)) {
         QString destPath = sharedDir + "/" + safeName;
         QFileInfo destInfo(destPath);
