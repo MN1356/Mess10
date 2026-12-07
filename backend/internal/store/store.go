@@ -16,6 +16,7 @@ type State struct {
 	LoginDevice   json.RawMessage   `json:"login_device,omitempty"`
 	UserID        int64             `json:"user_id"`
 	UserName      string            `json:"user_name"`
+	UserEmail     string            `json:"user_email,omitempty"`
 	HistoryDevice json.RawMessage   `json:"history_device,omitempty"`
 }
 

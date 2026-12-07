@@ -66,13 +66,16 @@ Sheet {
                         id: pinField
                         topMargin: ui.du(1.8)
                         hintText: backend.i18n.pinHint
+                        enabled: !backend.busy
                     inputMode: TextFieldInputMode.Pin
                     maximumLength: 6
                     input {
                         flags: TextInputFlag.AutoCorrectionOff | TextInputFlag.SpellCheckOff | TextInputFlag.PredictionOff
                         submitKey: SubmitKey.Done
                         onSubmitted: {
-                            backend.restoreHistoryPin(pinField.text);
+                            if (!backend.busy && pinField.text.length == 6) {
+                                backend.restoreHistoryPin(pinField.text);
+                            }
                         }
                     }
                 }

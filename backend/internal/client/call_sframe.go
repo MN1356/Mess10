@@ -177,17 +177,56 @@ func (r *sframeKeyRing) decryptFrameAdvanced(pkt []byte, prefixLen, tagLen, aadM
 	trailer := body[len(body)-tlen:]
 
 	var aad []byte
+	startCode4 := []byte{0x00, 0x00, 0x00, 0x01}
+	startCode3 := []byte{0x00, 0x00, 0x01}
 	switch aadMode {
 	case 1: // prefix + trailer
-		aad = make([]byte, prefixLen+len(trailer))
-		copy(aad, prefix)
-		copy(aad[prefixLen:], trailer)
+		aad = make([]byte, 0, prefixLen+len(trailer))
+		aad = append(aad, prefix...)
+		aad = append(aad, trailer...)
 	case 2: // trailer + prefix
-		aad = make([]byte, len(trailer)+prefixLen)
-		copy(aad, trailer)
-		copy(aad[len(trailer):], prefix)
+		aad = make([]byte, 0, len(trailer)+prefixLen)
+		aad = append(aad, trailer...)
+		aad = append(aad, prefix...)
 	case 3: // empty AAD
 		aad = nil
+	case 4: // 00000001 + prefix + trailer (Annex-B frame header + trailer)
+		aad = make([]byte, 0, 4+prefixLen+len(trailer))
+		aad = append(aad, startCode4...)
+		aad = append(aad, prefix...)
+		aad = append(aad, trailer...)
+	case 5: // trailer + 00000001 + prefix
+		aad = make([]byte, 0, len(trailer)+4+prefixLen)
+		aad = append(aad, trailer...)
+		aad = append(aad, startCode4...)
+		aad = append(aad, prefix...)
+	case 6: // 000001 + prefix + trailer
+		aad = make([]byte, 0, 3+prefixLen+len(trailer))
+		aad = append(aad, startCode3...)
+		aad = append(aad, prefix...)
+		aad = append(aad, trailer...)
+	case 7: // trailer + 000001 + prefix
+		aad = make([]byte, 0, len(trailer)+3+prefixLen)
+		aad = append(aad, trailer...)
+		aad = append(aad, startCode3...)
+		aad = append(aad, prefix...)
+	case 8: // 00000001 + prefix (without trailer)
+		aad = make([]byte, 0, 4+prefixLen)
+		aad = append(aad, startCode4...)
+		aad = append(aad, prefix...)
+	case 9: // prefix only
+		aad = prefix
+	case 10: // trailer body without trailing length byte
+		aad = trailer[:len(trailer)-1]
+	case 11: // prefix + trailer body
+		aad = make([]byte, 0, prefixLen+len(trailer)-1)
+		aad = append(aad, prefix...)
+		aad = append(aad, trailer[:len(trailer)-1]...)
+	case 12: // 00000001 + prefix + trailer body
+		aad = make([]byte, 0, 4+prefixLen+len(trailer)-1)
+		aad = append(aad, startCode4...)
+		aad = append(aad, prefix...)
+		aad = append(aad, trailer[:len(trailer)-1]...)
 	default: // 0: trailer only
 		aad = trailer
 	}

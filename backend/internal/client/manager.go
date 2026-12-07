@@ -71,6 +71,8 @@ type Status struct {
 	HistoryStatus   string `json:"history_status,omitempty"`
 	UserID          string `json:"user_id"`
 	Name            string `json:"name"`
+	Email           string `json:"email,omitempty"`
+	AvatarPath      string `json:"avatar_path,omitempty"`
 	LastError       string `json:"last_error,omitempty"`
 }
 
@@ -186,11 +188,17 @@ type Manager struct {
 	nativeLoginPlat   types.Platform
 	nativeLoginCtx    context.Context
 	nativeLoginCancel context.CancelCauseFunc
-	historyDevice     *securehistory.Device
-	historyStatus  string
-	userID         int64
-	userName       string
-	lastError      string
+	historyDevice      *securehistory.Device
+	historyStatus      string
+	pinRestoreMu       sync.Mutex
+	pinRestoreInFlight bool
+	userID             int64
+	userName           string
+	userEmail          string
+	userAvatarPath     string
+	userAvatarURL      string
+	pendingLoginEmail  string
+	lastError          string
 
 	contacts              map[int64]string
 	contactFetchTried     map[int64]bool
@@ -313,6 +321,7 @@ func (m *Manager) LoadSavedSync() (*store.State, error) {
 	m.loginDevice = ld
 	m.userID = st.UserID
 	m.userName = st.UserName
+	m.userEmail = st.UserEmail
 	m.historyDevice = hd
 	m.lastSavedCookies = maps.Clone(st.Cookies)
 	if hd != nil {
@@ -641,6 +650,13 @@ func (m *Manager) loginWithSession(
 	if resetCache && m.userID != 0 && m.userID != userID {
 		m.historyDevice = nil
 		m.historyStatus = ""
+		m.userAvatarPath = ""
+		m.userAvatarURL = ""
+		m.userEmail = ""
+	}
+	if m.pendingLoginEmail != "" {
+		m.userEmail = m.pendingLoginEmail
+		m.pendingLoginEmail = ""
 	}
 	histDev := m.historyDevice
 	m.mu.Unlock()
@@ -718,6 +734,10 @@ func (m *Manager) Logout() error {
 	m.historyStatus = ""
 	m.userID = 0
 	m.userName = ""
+	m.userEmail = ""
+	m.userAvatarPath = ""
+	m.userAvatarURL = ""
+	m.pendingLoginEmail = ""
 	m.lastError = ""
 	m.contacts = make(map[int64]string)
 	m.contactFetchTried = make(map[int64]bool)
@@ -823,6 +843,8 @@ func (m *Manager) Status() Status {
 		HistoryStatus:   m.historyStatus,
 		UserID:          uid,
 		Name:            m.userName,
+		Email:           m.userEmail,
+		AvatarPath:      m.userAvatarPath,
 		LastError:       m.lastError,
 	}
 }
@@ -1058,6 +1080,9 @@ func (m *Manager) persistStateFull(
 	if plat.IsValid() {
 		platStr = plat.String()
 	}
+	m.mu.RLock()
+	userEmail := m.userEmail
+	m.mu.RUnlock()
 	if err := m.store.Save(&store.State{
 		Cookies:       cookiesMap,
 		Platform:      platStr,
@@ -1065,6 +1090,7 @@ func (m *Manager) persistStateFull(
 		LoginDevice:   rawLD,
 		UserID:        userID,
 		UserName:      userName,
+		UserEmail:     userEmail,
 		HistoryDevice: rawDev,
 	}); err != nil {
 		return err
@@ -1137,6 +1163,19 @@ func (m *Manager) RestoreHistoryPIN(ctx context.Context, pin string) error {
 		}
 	}
 
+	m.pinRestoreMu.Lock()
+	if m.pinRestoreInFlight {
+		m.pinRestoreMu.Unlock()
+		return fmt.Errorf("%w: PIN unlock already in progress", ErrBadInput)
+	}
+	m.pinRestoreInFlight = true
+	m.pinRestoreMu.Unlock()
+	defer func() {
+		m.pinRestoreMu.Lock()
+		m.pinRestoreInFlight = false
+		m.pinRestoreMu.Unlock()
+	}()
+
 	m.mu.RLock()
 	loggedIn := m.loggedIn
 	cli := m.cli
@@ -1156,42 +1195,37 @@ func (m *Manager) RestoreHistoryPIN(ctx context.Context, pin string) error {
 		return fmt.Errorf("%w: wait until E2EE is connected first", ErrNotConnected)
 	}
 
+	failStep := func(step string, err error) error {
+		m.logger.Warn().Err(err).Str("step", step).Msg("PIN history restore failed")
+		return formatPINRestoreError(step, err)
+	}
+
 	sh := cli.GetSecureHistoryClient()
 	backup, err := sh.GetBackup(ctx)
 	if err != nil {
-		if errors.Is(err, securehistory.ErrNoPINBackup) {
-			return errors.New("no encrypted backup found on this account")
-		}
-		return fmt.Errorf("fetch backup info: %w", err)
+		return failStep("fetch backup info", err)
 	}
 
 	recovery, err := sh.RecoverPIN(ctx, backup, []byte(pin))
 	if err != nil {
-		if errors.Is(err, securehistory.ErrRecoveryUnavailable) {
-			return errors.New("PIN recovery unavailable for this session")
-		}
-		var recErr *securehistory.RecoveryError
-		if errors.As(err, &recErr) && recErr.AttemptsRemaining != nil {
-			return fmt.Errorf("wrong PIN (%d attempts remaining)", *recErr.AttemptsRemaining)
-		}
-		return fmt.Errorf("verify PIN: %w", err)
+		return failStep("verify PIN", err)
 	}
 
 	virtual, err := sh.GetVirtualDevice(ctx, backup, userID, recovery.Code)
 	if err != nil {
-		return fmt.Errorf("fetch virtual backup device: %w", err)
+		return failStep("fetch virtual backup device", err)
 	}
 	epochs, err := virtual.DeriveEpochs()
 	if err != nil {
-		return fmt.Errorf("derive backup epochs: %w", err)
+		return failStep("derive backup epochs", err)
 	}
 	enrollment, err := virtual.PrepareDevice(backup.ID, sh.RegistrationID, e2ee.Store.IdentityKey, epochs)
 	if err != nil {
-		return fmt.Errorf("prepare history device: %w", err)
+		return failStep("prepare history device", err)
 	}
 	device, err := sh.AddDevice(ctx, enrollment)
 	if err != nil {
-		return fmt.Errorf("enroll history device: %w", err)
+		return failStep("enroll history device", err)
 	}
 
 	m.mu.Lock()
@@ -1209,6 +1243,32 @@ func (m *Manager) RestoreHistoryPIN(ctx context.Context, pin string) error {
 	m.publishStatusLockedOut()
 	go m.backfillMissingSnippets()
 	return nil
+}
+
+func formatPINRestoreError(step string, err error) error {
+	switch {
+	case errors.Is(err, httpclient.ErrCheckpointRequired),
+		errors.Is(err, httpclient.ErrChallengeRequired),
+		errors.Is(err, httpclient.ErrAccountSuspended),
+		errors.Is(err, httpclient.ErrConsentRequired):
+		return errors.New("Facebook requested a security check — stop retrying PIN and verify your account on facebook.com first")
+	case errors.Is(err, httpclient.ErrTokenInvalidated):
+		return errors.New("Facebook session expired or blocked — verify on facebook.com and log in again")
+	case errors.Is(err, httpclient.ErrRateLimited):
+		return errors.New("Too many requests — wait a few minutes before trying PIN again")
+	case errors.Is(err, securehistory.ErrNoPINBackup):
+		return errors.New("no encrypted backup found on this account")
+	case errors.Is(err, securehistory.ErrRecoveryUnavailable):
+		return errors.New("PIN recovery unavailable for this session")
+	}
+	var recErr *securehistory.RecoveryError
+	if errors.As(err, &recErr) && recErr.AttemptsRemaining != nil {
+		if *recErr.AttemptsRemaining <= 0 {
+			return errors.New("PIN backup locked (0 attempts remaining) — reset PIN in Facebook/Messenger settings")
+		}
+		return fmt.Errorf("wrong PIN (%d attempts remaining) — avoid repeated retries", *recErr.AttemptsRemaining)
+	}
+	return fmt.Errorf("%s: %w", step, err)
 }
 
 func isInvalidHistoryDeviceErr(err error) bool {
@@ -3544,9 +3604,40 @@ func (m *Manager) backfillMissingAvatars(_ bool) {
 	cli := m.cli
 	loggedIn := m.loggedIn
 	connected := m.connected
+	selfID := m.userID
+	needSelfAvatar := selfID > 0 && m.userAvatarPath == ""
+	var cachedSelfURLs []string
+	var triedSelf bool
+	if needSelfAvatar {
+		cachedSelfURLs = m.contactAvatars[selfID]
+		triedSelf = m.avatarLookupsTried[selfID]
+	}
 	m.mu.RUnlock()
 	if !loggedIn || !connected || cli == nil {
 		return
+	}
+	if needSelfAvatar {
+		if len(cachedSelfURLs) > 0 {
+			m.mu.Lock()
+			if m.loggedIn && m.userID == selfID {
+				m.queueSelfAvatarLocked(cachedSelfURLs)
+			}
+			m.mu.Unlock()
+		} else if !triedSelf {
+			m.mu.Lock()
+			m.avatarLookupsTried[selfID] = true
+			m.mu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			tbl, err := cli.ExecuteTasks(ctx, &socket.GetContactsFullTask{ContactID: selfID})
+			cancel()
+			if err != nil {
+				m.mu.Lock()
+				delete(m.avatarLookupsTried, selfID)
+				m.mu.Unlock()
+			} else {
+				m.ingestTaskTable(tbl)
+			}
+		}
 	}
 
 	m.mu.Lock()
@@ -3810,6 +3901,9 @@ func (m *Manager) applyContactAvatarLocked(contactID int64, urls []string) {
 		prevPrimary = prev[0]
 	}
 	m.contactAvatars[contactID] = urls
+	if m.userID > 0 && contactID == m.userID {
+		m.queueSelfAvatarLocked(urls)
+	}
 
 	targets := []int64{contactID}
 	if mapped := m.mapThreadKeyLocked(contactID); mapped != contactID {
@@ -3899,6 +3993,62 @@ func (m *Manager) asyncDownloadThreadAvatar(threadID int64, urls []string, fligh
 	m.mu.Unlock()
 
 	go m.persistCacheSnapshot()
+}
+
+func (m *Manager) queueSelfAvatarLocked(urls []string) {
+	if m.userID <= 0 || len(urls) == 0 {
+		return
+	}
+	primary := urls[0]
+	if m.userAvatarURL == primary && m.userAvatarPath != "" {
+		return
+	}
+	m.userAvatarURL = primary
+	flightKey := fmt.Sprintf("self:%d:%s", m.userID, primary)
+	if m.avatarInFlight[flightKey] {
+		return
+	}
+	m.avatarInFlight[flightKey] = true
+	cpURLs := append([]string(nil), urls...)
+	go m.asyncDownloadSelfAvatar(cpURLs, flightKey)
+}
+
+func (m *Manager) asyncDownloadSelfAvatar(urls []string, flightKey string) {
+	defer func() {
+		m.mu.Lock()
+		delete(m.avatarInFlight, flightKey)
+		m.mu.Unlock()
+	}()
+
+	if m.avatarSem != nil {
+		m.avatarSem <- struct{}{}
+		defer func() { <-m.avatarSem }()
+	}
+
+	var localPath string
+	for _, rawURL := range urls {
+		localPath = m.downloadCircleAvatar(context.Background(), rawURL, "avatar-circ-"+rawURL)
+		if localPath != "" {
+			break
+		}
+	}
+	if localPath == "" {
+		m.mu.Lock()
+		if len(urls) > 0 && m.userAvatarURL == urls[0] {
+			m.userAvatarURL = ""
+		}
+		m.mu.Unlock()
+		return
+	}
+
+	m.mu.Lock()
+	if !m.loggedIn || len(urls) == 0 || m.userAvatarURL != urls[0] || m.userAvatarPath == localPath {
+		m.mu.Unlock()
+		return
+	}
+	m.userAvatarPath = localPath
+	m.mu.Unlock()
+	m.publishStatusLockedOut()
 }
 
 func firstNonEmpty(vals ...string) string {

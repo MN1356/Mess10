@@ -2,11 +2,13 @@
 #define BACKEND_H
 
 #include "call_audio.h"
+#include "call_video.h"
 #include "hub_integration.h"
 #include "voice_recorder.h"
 
 #include <bb/cascades/ArrayDataModel>
 #include <bb/cascades/DataModel>
+#include <bb/cascades/Image>
 #include <bb/platform/NotificationResult>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -43,6 +45,10 @@ class Backend : public QObject
     Q_PROPERTY(QString pinError READ pinError NOTIFY stateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString userName READ userName NOTIFY stateChanged)
+    Q_PROPERTY(QString userId READ userId NOTIFY stateChanged)
+    Q_PROPERTY(QString userEmail READ userEmail NOTIFY stateChanged)
+    Q_PROPERTY(QString userAvatarUrl READ userAvatarUrl NOTIFY stateChanged)
+    Q_PROPERTY(QString userInitials READ userInitials NOTIFY stateChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY stateChanged)
     Q_PROPERTY(QString activeThreadId READ activeThreadId NOTIFY activeThreadChanged)
@@ -69,6 +75,8 @@ class Backend : public QObject
     Q_PROPERTY(bool callSpeaker READ callSpeaker NOTIFY callChanged)
     Q_PROPERTY(QString callDurationText READ callDurationText NOTIFY callChanged)
     Q_PROPERTY(bool callMinimized READ callMinimized WRITE setCallMinimized NOTIFY callChanged)
+    Q_PROPERTY(bb::cascades::Image remoteVideoImage READ remoteVideoImage NOTIFY remoteVideoChanged)
+    Q_PROPERTY(bool hasRemoteVideo READ hasRemoteVideo NOTIFY remoteVideoChanged)
     Q_PROPERTY(bool lightMode READ lightMode WRITE setLightMode NOTIFY themeChanged)
     Q_PROPERTY(bool compactMode READ compactMode WRITE setCompactMode NOTIFY compactModeChanged)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
@@ -108,6 +116,8 @@ class Backend : public QObject
     Q_PROPERTY(QString nativeSelectFieldId READ nativeSelectFieldId NOTIFY nativeLoginChanged)
     Q_PROPERTY(QVariantList nativeSelectOptions READ nativeSelectOptions NOTIFY nativeLoginChanged)
     Q_PROPERTY(QString threadFilter READ threadFilter WRITE setThreadFilter NOTIFY threadFilterChanged)
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    Q_PROPERTY(QString deviceModel READ deviceModel CONSTANT)
     Q_PROPERTY(bb::cascades::DataModel *threadsModel READ threadsModel CONSTANT)
     Q_PROPERTY(bb::cascades::DataModel *messagesModel READ messagesModel CONSTANT)
 
@@ -125,6 +135,12 @@ public:
     QString pinError() const;
     bool busy() const;
     QString userName() const;
+    QString userId() const;
+    QString userEmail() const;
+    QString userAvatarUrl() const;
+    QString userInitials() const;
+    QString appVersion() const;
+    QString deviceModel() const;
     QString statusText() const;
     QString lastError() const;
     QString activeThreadId() const;
@@ -151,6 +167,8 @@ public:
     bool callSpeaker() const;
     QString callDurationText() const;
     bool callMinimized() const;
+    bb::cascades::Image remoteVideoImage() const;
+    bool hasRemoteVideo() const;
     bool lightMode() const;
     bool compactMode() const;
     QString language() const;
@@ -255,6 +273,7 @@ Q_SIGNALS:
     void activeThreadChanged();
     void logsChanged();
     void callChanged();
+    void remoteVideoChanged();
     void themeChanged();
     void compactModeChanged();
     void languageChanged();
@@ -301,6 +320,7 @@ private Q_SLOTS:
     void onGeoTimeout();
     void onIncomingCallDialogFinished(bb::platform::NotificationResult::Type result);
     void onVoiceTick();
+    void onRemoteVideoFrameReady();
 
 public:
     void onGeoFix(double lat, double lon);
@@ -318,6 +338,7 @@ private:
     void clearThreadNotification(const QString &threadId);
     void showIncomingCallDialog(const QString &callerName, const QString &callType);
     void dismissIncomingCallDialog();
+    void stopCallMedia();
     void tryOpenPendingThread();
     QVariantMap findThreadById(const QString &threadId) const;
     void applyStatusMap(const QVariantMap &m);
@@ -340,6 +361,7 @@ private:
     QNetworkReply *m_eventsReply;
     QNetworkReply *m_nativeReply;
     CallAudioPlayer *m_callAudio;
+    CallVideoPlayer *m_callVideo;
     HubIntegration *m_hub;
     bb::system::InvokeManager *m_invoke;
     bb::platform::NotificationDialog *m_callNotifDialog;
@@ -350,6 +372,8 @@ private:
     QString m_callCallerName;
     QString m_callCallerAvatarUrl;
     QString m_callType;
+    bb::cascades::Image m_remoteVideoImage;
+    bool m_hasRemoteVideo;
     bool m_callMuted;
     bool m_callSpeaker;
     bool m_callMinimized;
@@ -380,6 +404,12 @@ private:
     QString m_daemonExePath;
     QString m_baseUrl;
     QString m_userName;
+    QString m_userId;
+    QString m_userEmail;
+    QString m_userAvatarUrl;
+    QString m_userInitials;
+    QString m_appVersion;
+    QString m_deviceModel;
     QString m_statusText;
     QString m_lastError;
     QString m_e2eeStatus;

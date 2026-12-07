@@ -39,6 +39,152 @@ Sheet {
                     background: Color.create(backend.pageBg)
                     bottomPadding: ui.du(3.0)
 
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        leftMargin: ui.du(2.0)
+                        rightMargin: ui.du(2.0)
+                        topMargin: ui.du(1.8)
+                        bottomMargin: ui.du(0.8)
+                        leftPadding: ui.du(2.0)
+                        rightPadding: ui.du(2.0)
+                        topPadding: ui.du(1.8)
+                        bottomPadding: ui.du(1.8)
+                        background: Color.create(backend.surfaceBg)
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.LeftToRight
+                        }
+                        gestureHandlers: [
+                            TapHandler {
+                                onTapped: {
+                                    if (!backend.loggedIn) {
+                                        settingsSheet.close();
+                                        settingsSheet.openLoginRequested();
+                                    }
+                                }
+                            }
+                        ]
+
+                        Container {
+                            verticalAlignment: VerticalAlignment.Center
+                            rightMargin: ui.du(1.8)
+                            preferredWidth: ui.du(9.0)
+                            preferredHeight: ui.du(9.0)
+                            layout: DockLayout {
+                            }
+
+                            Container {
+                                visible: !backend.loggedIn || backend.userAvatarUrl.length == 0
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                                layout: DockLayout {
+                                }
+                                ImageView {
+                                    imageSource: "asset:///icons/circle.png"
+                                    filterColor: Color.create(backend.loggedIn ? "#0084FF" : "#6B7280")
+                                    loadEffect: ImageViewLoadEffect.None
+                                    horizontalAlignment: HorizontalAlignment.Fill
+                                    verticalAlignment: VerticalAlignment.Fill
+                                }
+                                Label {
+                                    horizontalAlignment: HorizontalAlignment.Center
+                                    verticalAlignment: VerticalAlignment.Center
+                                    text: backend.loggedIn ? backend.userInitials : "?"
+                                    textStyle {
+                                        fontSize: FontSize.Large
+                                        fontWeight: FontWeight.Bold
+                                        color: Color.White
+                                    }
+                                }
+                            }
+
+                            ImageView {
+                                visible: backend.loggedIn && backend.userAvatarUrl.length > 0
+                                imageSource: backend.userAvatarUrl
+                                loadEffect: ImageViewLoadEffect.None
+                                scalingMethod: ScalingMethod.AspectFit
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+
+                            ImageView {
+                                visible: backend.lightMode && backend.loggedIn && backend.userAvatarUrl.length > 0
+                                imageSource: "asset:///icons/avatar_ring.png"
+                                filterColor: Color.create("#D1D5DB")
+                                loadEffect: ImageViewLoadEffect.None
+                                horizontalAlignment: HorizontalAlignment.Fill
+                                verticalAlignment: VerticalAlignment.Fill
+                            }
+
+                            Container {
+                                visible: backend.loggedIn && backend.connected
+                                horizontalAlignment: HorizontalAlignment.Right
+                                verticalAlignment: VerticalAlignment.Bottom
+                                preferredWidth: ui.du(2.4)
+                                preferredHeight: ui.du(2.4)
+                                layout: DockLayout {
+                                }
+                                ImageView {
+                                    imageSource: "asset:///icons/circle.png"
+                                    filterColor: Color.create(backend.surfaceBg)
+                                    loadEffect: ImageViewLoadEffect.None
+                                    horizontalAlignment: HorizontalAlignment.Fill
+                                    verticalAlignment: VerticalAlignment.Fill
+                                }
+                                ImageView {
+                                    imageSource: "asset:///icons/circle.png"
+                                    filterColor: Color.create("#22C55E")
+                                    loadEffect: ImageViewLoadEffect.None
+                                    horizontalAlignment: HorizontalAlignment.Fill
+                                    verticalAlignment: VerticalAlignment.Fill
+                                    leftMargin: ui.px(2)
+                                    rightMargin: ui.px(2)
+                                    topMargin: ui.px(2)
+                                    bottomMargin: ui.px(2)
+                                }
+                            }
+                        }
+
+                        Container {
+                            layoutProperties: StackLayoutProperties {
+                                spaceQuota: 1
+                            }
+                            verticalAlignment: VerticalAlignment.Center
+                            layout: StackLayout {
+                                orientation: LayoutOrientation.TopToBottom
+                            }
+                            Label {
+                                text: backend.loggedIn && backend.userName.length > 0 ? backend.userName : backend.i18n.notSignedIn
+                                topMargin: 0
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.TitleText
+                                    fontWeight: FontWeight.Bold
+                                    color: Color.create(backend.primaryText)
+                                }
+                            }
+                            Label {
+                                visible: backend.loggedIn && (backend.userEmail.length > 0 || backend.userId.length > 0)
+                                text: backend.userEmail.length > 0 ? backend.userEmail : ("ID: " + backend.userId)
+                                topMargin: ui.du(0.2)
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.SmallText
+                                    color: Color.create(backend.secondaryText)
+                                }
+                            }
+                            Label {
+                                text: backend.loggedIn ? (backend.connected ? (backend.e2eeConnected ? (backend.historyEnrolled ? (backend.i18n.e2eeConnected + " \u00B7 " + backend.i18n.e2eeUnlocked) : backend.i18n.e2eeConnected) : backend.statusText) : backend.statusText) : backend.i18n.signInOrCookies
+                                multiline: true
+                                topMargin: ui.du(0.3)
+                                bottomMargin: 0
+                                textStyle {
+                                    base: SystemDefaults.TextStyles.SmallText
+                                    color: Color.create(backend.loggedIn && backend.connected ? "#22C55E" : backend.secondaryText)
+                                }
+                            }
+                        }
+                    }
+
                     Header {
                         title: backend.i18n.secGeneral
                     }
@@ -242,53 +388,6 @@ Sheet {
 
                     Header {
                         title: backend.i18n.secAccountSecurity
-                    }
-
-                    Container {
-                        horizontalAlignment: HorizontalAlignment.Fill
-                        leftPadding: ui.du(2.2)
-                        rightPadding: ui.du(2.2)
-                        topPadding: ui.du(1.5)
-                        bottomPadding: ui.du(1.5)
-                        layout: StackLayout {
-                            orientation: LayoutOrientation.TopToBottom
-                        }
-                        gestureHandlers: [
-                            TapHandler {
-                                onTapped: {
-                                    settingsSheet.close();
-                                    settingsSheet.openLoginRequested();
-                                }
-                            }
-                        ]
-
-                        Label {
-                            text: backend.i18n.account
-                            topMargin: 0
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.TitleText
-                                color: Color.create(backend.primaryText)
-                            }
-                        }
-                        Label {
-                            text: backend.loggedIn && backend.userName.length > 0 ? backend.userName : backend.i18n.signInOrCookies
-                            multiline: true
-                            topMargin: ui.du(0.3)
-                            bottomMargin: 0
-                            textStyle {
-                                base: SystemDefaults.TextStyles.SmallText
-                                color: Color.create(backend.secondaryText)
-                            }
-                        }
-                    }
-
-                    Container {
-                        horizontalAlignment: HorizontalAlignment.Fill
-                        leftMargin: ui.du(2.2)
-                        rightMargin: ui.du(2.2)
-                        preferredHeight: ui.px(1)
-                        background: Color.create(backend.dividerColor)
                     }
 
                     Container {

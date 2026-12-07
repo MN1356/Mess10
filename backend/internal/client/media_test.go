@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
@@ -1058,5 +1059,57 @@ func TestFBCallEventUpgradesActiveCallToVideo(t *testing.T) {
 	}
 	if len(evts) != 1 || evts[0].Call.CallType != "video" || evts[0].Call.ConferenceName != "ROOM:123" {
 		t.Fatalf("expected single video call event, got %+v", evts)
+	}
+}
+
+func TestFormatPINRestoreError(t *testing.T) {
+	if err := formatPINRestoreError("verify PIN", httpclient.ErrCheckpointRequired); err == nil || !strings.Contains(err.Error(), "security check") {
+		t.Fatalf("expected security check message for ErrCheckpointRequired, got %v", err)
+	}
+	if err := formatPINRestoreError("fetch backup info", httpclient.ErrRateLimited); err == nil || !strings.Contains(err.Error(), "Too many requests") {
+		t.Fatalf("expected rate limit message for ErrRateLimited, got %v", err)
+	}
+
+	three := 3
+	if err := formatPINRestoreError("verify PIN", &securehistory.RecoveryError{Code: "WRONG_PIN", AttemptsRemaining: &three}); err == nil || !strings.Contains(err.Error(), "3 attempts remaining") {
+		t.Fatalf("expected attempts remaining message, got %v", err)
+	}
+
+	zero := 0
+	if err := formatPINRestoreError("verify PIN", &securehistory.RecoveryError{Code: "LOCKED", AttemptsRemaining: &zero}); err == nil || !strings.Contains(err.Error(), "0 attempts remaining") {
+		t.Fatalf("expected locked PIN message, got %v", err)
+	}
+
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.pinRestoreMu.Lock()
+	mgr.pinRestoreInFlight = true
+	mgr.pinRestoreMu.Unlock()
+	err := mgr.RestoreHistoryPIN(context.Background(), "123456")
+	if !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "already in progress") {
+		t.Fatalf("expected already in progress ErrBadInput, got %v", err)
+	}
+}
+
+func TestStatusIncludesEmailAndAvatarPath(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.userID = 424242
+	mgr.userName = "Test User"
+	mgr.userEmail = "tester@example.com"
+	mgr.userAvatarPath = "/tmp/self_avatar.png"
+	mgr.mu.Unlock()
+
+	st := mgr.Status()
+	if st.UserID != "424242" || st.Name != "Test User" || st.Email != "tester@example.com" || st.AvatarPath != "/tmp/self_avatar.png" {
+		t.Fatalf("unexpected Status fields: %+v", st)
+	}
+
+	if err := mgr.persistStateFull(map[string]string{"c_user": "424242"}, types.Facebook, nil, nil, 424242, "Test User", nil); err != nil {
+		t.Fatalf("persistStateFull failed: %v", err)
+	}
+	loaded, err := mgr.store.Load()
+	if err != nil || loaded == nil || loaded.UserEmail != "tester@example.com" {
+		t.Fatalf("expected persisted UserEmail tester@example.com, got %+v err=%v", loaded, err)
 	}
 }

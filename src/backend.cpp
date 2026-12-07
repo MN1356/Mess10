@@ -2,13 +2,17 @@
 #include "i18n.h"
 
 #include <bb/AbstractBpsEventHandler>
+#include <bb/ApplicationInfo>
 #include <bb/cascades/Application>
 #include <bb/cascades/Color>
 #include <bb/cascades/ThemeSupport>
 #include <bb/cascades/VisualStyle>
+#include <bb/ImageData>
+#include <bb/PixelFormat>
 #include <bb/data/JsonDataAccess>
 #include <bb/device/DisplayInfo>
 #include <bb/device/DisplayTechnology>
+#include <bb/device/HardwareInfo>
 #include <bb/platform/Notification>
 #include <bb/platform/NotificationDialog>
 #include <bb/system/CardDoneMessage>
@@ -49,11 +53,13 @@ Backend::Backend(QObject *parent)
     , m_eventsReply(0)
     , m_nativeReply(0)
     , m_callAudio(new CallAudioPlayer(this))
+    , m_callVideo(new CallVideoPlayer(this))
     , m_hub(new HubIntegration(this))
     , m_invoke(new bb::system::InvokeManager(this))
     , m_callNotifDialog(0)
     , m_callNotifAcceptBtn(0)
     , m_callNotifDeclineBtn(0)
+    , m_hasRemoteVideo(false)
     , m_callMuted(false)
     , m_callSpeaker(false)
     , m_callMinimized(false)
@@ -128,6 +134,19 @@ Backend::Backend(QObject *parent)
 
     m_darkPageBg = "#000000";
 
+    {
+        bb::ApplicationInfo appInfo;
+        m_appVersion = appInfo.version().trimmed();
+        if (m_appVersion.isEmpty()) {
+            m_appVersion = "0.1.0";
+        }
+        bb::device::HardwareInfo hwInfo;
+        m_deviceModel = hwInfo.modelName().trimmed();
+        if (m_deviceModel.isEmpty()) {
+            m_deviceModel = "BlackBerry 10";
+        }
+    }
+
     m_lightMode = settings.value("ui/lightMode", false).toBool();
     m_compactMode = settings.value("ui/compactMode", false).toBool();
     const QString savedLang = settings.value("ui/language").toString();
@@ -146,6 +165,7 @@ Backend::Backend(QObject *parent)
     connect(m_invoke, SIGNAL(invoked(const bb::system::InvokeRequest &)), this, SLOT(onInvoked(const bb::system::InvokeRequest &)));
     connect(m_invoke, SIGNAL(childCardDone(const bb::system::CardDoneMessage &)), this, SLOT(onChildCardDone(const bb::system::CardDoneMessage &)));
     m_hub->init();
+    connect(m_callVideo, SIGNAL(frameReady()), this, SLOT(onRemoteVideoFrameReady()));
 
     acquireUiForegroundLock();
     invokeHeadlessStart();
@@ -168,9 +188,7 @@ void Backend::shutdown()
     releaseUiForegroundLock();
     dismissIncomingCallDialog();
     cancelVoiceRecord();
-    if (m_callAudio) {
-        m_callAudio->stopPlayback();
-    }
+    stopCallMedia();
     if (m_eventsReply) {
         m_eventsReply->abort();
         m_eventsReply = 0;
@@ -270,6 +288,12 @@ QString Backend::historyStatus() const { return m_historyStatus; }
 QString Backend::pinError() const { return m_pinError; }
 bool Backend::busy() const { return m_busy; }
 QString Backend::userName() const { return m_userName; }
+QString Backend::userId() const { return m_userId; }
+QString Backend::userEmail() const { return m_userEmail; }
+QString Backend::userAvatarUrl() const { return m_userAvatarUrl; }
+QString Backend::userInitials() const { return m_userInitials; }
+QString Backend::appVersion() const { return m_appVersion; }
+QString Backend::deviceModel() const { return m_deviceModel; }
 QString Backend::statusText() const { return m_statusText; }
 QString Backend::lastError() const { return m_lastError; }
 QString Backend::activeThreadId() const { return m_activeThreadId; }
@@ -466,6 +490,8 @@ QString Backend::callType() const { return m_callType; }
 bool Backend::callMuted() const { return m_callMuted; }
 bool Backend::callSpeaker() const { return m_callSpeaker; }
 bool Backend::callMinimized() const { return m_callMinimized; }
+bb::cascades::Image Backend::remoteVideoImage() const { return m_remoteVideoImage; }
+bool Backend::hasRemoteVideo() const { return m_hasRemoteVideo; }
 bool Backend::lightMode() const { return m_lightMode; }
 QString Backend::pageBg() const { return m_lightMode ? QString("#FFFFFF") : m_darkPageBg; }
 QString Backend::surfaceBg() const { return m_lightMode ? QString("#F0F2F5") : QString("#111216"); }
@@ -710,6 +736,19 @@ void Backend::applyStatusMap(const QVariantMap &m)
     m_historyEnrolled = m.value("history_enrolled").toBool();
     m_historyStatus = m.value("history_status").toString();
     m_userName = m.value("name").toString();
+    m_userId = m.value("user_id").toString();
+    m_userEmail = m.value("email").toString();
+    m_userAvatarUrl = toFileUri(m.value("avatar_path").toString());
+    {
+        QStringList parts = m_userName.trimmed().split(' ', QString::SkipEmptyParts);
+        if (parts.size() >= 2) {
+            m_userInitials = (parts.first().left(1) + parts.last().left(1)).toUpper();
+        } else if (parts.size() == 1) {
+            m_userInitials = parts.first().left(1).toUpper();
+        } else {
+            m_userInitials = "?";
+        }
+    }
     QString lastErr = m.value("last_error").toString();
     if (!lastErr.isEmpty()) {
         m_lastError = lastErr;
@@ -1143,6 +1182,10 @@ void Backend::onLogoutFinished()
     m_historyStatus.clear();
     m_pinError.clear();
     m_userName.clear();
+    m_userId.clear();
+    m_userEmail.clear();
+    m_userAvatarUrl.clear();
+    m_userInitials.clear();
     m_lastError.clear();
     m_savedXs.clear();
     m_savedCUser.clear();
@@ -1366,6 +1409,9 @@ void Backend::reconnectE2EE()
 
 void Backend::restoreHistoryPin(const QString &pin)
 {
+    if (m_busy) {
+        return;
+    }
     if (!m_loggedIn) {
         m_pinError = "Please log in first";
         emit stateChanged();
@@ -1820,7 +1866,7 @@ void Backend::onStartCallFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_callAudio->stopPlayback();
+        stopCallMedia();
         m_callState.clear();
         m_callCallerName.clear();
         m_callCallerAvatarUrl.clear();
@@ -1865,7 +1911,7 @@ void Backend::onAcceptCallFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_callAudio->stopPlayback();
+        stopCallMedia();
         m_callState.clear();
         m_callCallerName.clear();
         m_callCallerAvatarUrl.clear();
@@ -1900,12 +1946,15 @@ void Backend::onAcceptCallFinished()
     if (!m_callAudio->isRunning()) {
         m_callAudio->startPlayback("127.0.0.1", 18080);
     }
+    if (m_callType == "video" && !m_callVideo->isRunning()) {
+        m_callVideo->startVideo("127.0.0.1", 18080);
+    }
 }
 
 void Backend::hangupCall()
 {
     dismissIncomingCallDialog();
-    m_callAudio->stopPlayback();
+    stopCallMedia();
     m_callDurationTimer->stop();
     m_callSeconds = 0;
     m_callMuted = false;
@@ -1936,6 +1985,51 @@ void Backend::onCallTick()
         ++m_callSeconds;
         emit callChanged();
     }
+}
+
+void Backend::stopCallMedia()
+{
+    if (m_callAudio) {
+        m_callAudio->stopPlayback();
+    }
+    if (m_callVideo) {
+        m_callVideo->stopVideo();
+    }
+    if (m_hasRemoteVideo || !m_remoteVideoImage.isNull()) {
+        m_remoteVideoImage = bb::cascades::Image();
+        m_hasRemoteVideo = false;
+        emit remoteVideoChanged();
+    }
+}
+
+void Backend::onRemoteVideoFrameReady()
+{
+    if (!m_callVideo) {
+        return;
+    }
+    QByteArray rgbx;
+    int width = 0;
+    int height = 0;
+    if (!m_callVideo->takeLatestFrame(rgbx, width, height)) {
+        return;
+    }
+    if (width <= 0 || height <= 0 || width > 1280 || height > 720) {
+        return;
+    }
+    const int rowBytes = width * 4;
+    if (rgbx.size() != rowBytes * height) {
+        return;
+    }
+    bb::ImageData imgData(bb::PixelFormat::RGBX, width, height);
+    unsigned char *dst = imgData.pixels();
+    const int stride = imgData.bytesPerLine();
+    const char *src = rgbx.constData();
+    for (int y = 0; y < height; ++y) {
+        std::memcpy(dst + y * stride, src + y * rowBytes, static_cast<size_t>(rowBytes));
+    }
+    m_remoteVideoImage = bb::cascades::Image(imgData);
+    m_hasRemoteVideo = !m_remoteVideoImage.isNull();
+    emit remoteVideoChanged();
 }
 
 void Backend::toggleMute()
@@ -2085,6 +2179,11 @@ void Backend::onEventsFinished()
                 }
             } else if (st == "connected") {
                 dismissIncomingCallDialog();
+                bool callUpgraded = false;
+                if (c.value("call_type").toString() == "video" && m_callType != "video") {
+                    m_callType = "video";
+                    callUpgraded = true;
+                }
                 if (m_callState != "connected") {
                     m_callState = "connected";
                     m_callSeconds = 0;
@@ -2093,10 +2192,18 @@ void Backend::onEventsFinished()
                     if (!m_callAudio->isRunning()) {
                         m_callAudio->startPlayback("127.0.0.1", 18080);
                     }
+                    if (m_callType == "video" && !m_callVideo->isRunning()) {
+                        m_callVideo->startVideo("127.0.0.1", 18080);
+                    }
+                } else if (callUpgraded) {
+                    emit callChanged();
+                    if (!m_callVideo->isRunning()) {
+                        m_callVideo->startVideo("127.0.0.1", 18080);
+                    }
                 }
             } else if (st == "dismissed" || st == "ended") {
                 dismissIncomingCallDialog();
-                m_callAudio->stopPlayback();
+                stopCallMedia();
                 m_callDurationTimer->stop();
                 m_callSeconds = 0;
                 m_callMinimized = false;

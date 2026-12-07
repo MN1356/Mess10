@@ -39,6 +39,7 @@ type Service interface {
 	AcceptCall(ctx context.Context) (*client.CallEvent, error)
 	HangupCall(ctx context.Context) error
 	StreamCallAudioRx(ctx context.Context, w io.Writer, flush func()) error
+	StreamCallVideoRx(ctx context.Context, w io.Writer, flush func()) error
 	WriteCallAudioTx(ctx context.Context, r io.Reader) error
 	Logs() string
 }
@@ -69,6 +70,7 @@ func NewHandler(svc Service) http.Handler {
 	mux.HandleFunc("POST /call/accept", h.acceptCall)
 	mux.HandleFunc("POST /call/hangup", h.hangupCall)
 	mux.HandleFunc("GET /call/audio/rx", h.callAudioRx)
+	mux.HandleFunc("GET /call/video/rx", h.callVideoRx)
 	mux.HandleFunc("POST /call/audio/tx", h.callAudioTx)
 	mux.HandleFunc("GET /logs", h.logs)
 	mux.HandleFunc("GET /events", h.events)
@@ -431,6 +433,17 @@ func (h *handler) callAudioRx(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	if err := h.svc.StreamCallAudioRx(r.Context(), w, flush); err != nil {
+		writeServiceErr(w, err)
+	}
+}
+
+func (h *handler) callVideoRx(w http.ResponseWriter, r *http.Request) {
+	var flush func()
+	if f, ok := w.(http.Flusher); ok {
+		flush = f.Flush
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if err := h.svc.StreamCallVideoRx(r.Context(), w, flush); err != nil {
 		writeServiceErr(w, err)
 	}
 }

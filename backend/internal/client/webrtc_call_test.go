@@ -53,7 +53,7 @@ func TestMatchSDPICEParams(t *testing.T) {
 
 func TestMergeRemoteSDPUpdateAndPionRenegotiation(t *testing.T) {
 	m := &Manager{}
-	pc, _, _, _, err := m.createOfferPeerConnection(nil, "stream-1", nil, nil)
+	pc, _, _, _, err := m.createOfferPeerConnection(nil, "stream-1", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("createOfferPeerConnection: %v", err)
 	}
@@ -225,5 +225,33 @@ func TestReassembleH264FUA(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("byte %d = 0x%02x, want 0x%02x", i, got[i], want[i])
 		}
+	}
+}
+
+func TestExtractH264NALsSTAPAAndFUA(t *testing.T) {
+	// STAP-A containing SPS (0x67, 3 bytes) + PPS (0x68, 2 bytes), followed by single IDR (0x65) and FU-A P-frame (0x41).
+	stapa := []byte{
+		0x78,
+		0x00, 0x03, 0x67, 0x42, 0xe0,
+		0x00, 0x02, 0x68, 0xce,
+	}
+	pkts := [][]byte{
+		stapa,
+		{0x65, 0xaa, 0xbb},
+		{0x5c, 0x81, 0x11, 0x22},
+		{0x5c, 0x41, 0x33},
+	}
+	nals := extractH264NALs(pkts)
+	if len(nals) != 4 {
+		t.Fatalf("expected 4 NALs, got %d", len(nals))
+	}
+	if len(nals[0]) != 3 || nals[0][0] != 0x67 || len(nals[1]) != 2 || nals[1][0] != 0x68 {
+		t.Fatalf("unexpected STAP-A SPS/PPS: %x %x", nals[0], nals[1])
+	}
+	if len(nals[2]) != 3 || nals[2][0] != 0x65 {
+		t.Fatalf("unexpected single IDR: %x", nals[2])
+	}
+	if len(nals[3]) != 4 || nals[3][0] != 0x41 || nals[3][3] != 0x33 {
+		t.Fatalf("unexpected FU-A reassembled NAL: %x", nals[3])
 	}
 }

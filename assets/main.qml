@@ -92,11 +92,8 @@ NavigationPane {
         }
 
         function openInfo() {
-            var acct = (backend.loggedIn && backend.userName.length > 0) ? backend.userName : backend.i18n.notSignedIn;
-            var conn = backend.connected ? backend.i18n.connected : backend.i18n.offline;
-            var e2ee = backend.e2eeConnected ? backend.i18n.active : (backend.e2eeStatus.length > 0 ? backend.e2eeStatus : backend.i18n.inactive);
-            infoDialog.body = backend.i18n.aboutAccountPrefix + acct + backend.i18n.aboutStatusPrefix + conn + backend.i18n.aboutE2eePrefix + e2ee;
-            infoDialog.show();
+            var sheet = aboutSheetDef.createObject();
+            sheet.open();
         }
 
         function openPin() {
@@ -697,12 +694,6 @@ NavigationPane {
             id: toast
         },
         SystemDialog {
-            id: infoDialog
-            title: "Messenger 10"
-            confirmButton.label: backend.i18n.ok
-            cancelButton.label: ""
-        },
-        SystemDialog {
             id: logoutDialog
             title: backend.i18n.logoutTitle
             body: backend.i18n.logoutBody
@@ -741,6 +732,10 @@ NavigationPane {
         ComponentDefinition {
             id: settingsSheetDef
             source: "SettingsSheet.qml"
+        },
+        ComponentDefinition {
+            id: aboutSheetDef
+            source: "AboutSheet.qml"
         }
     ]
 }

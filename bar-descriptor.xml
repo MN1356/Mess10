@@ -27,6 +27,7 @@
         <asset path="build/messenger-daemon-qnx-arm" type="Qnx/Elf">messenger-daemon</asset>
         <asset path="build/m10-install-patcher" type="Qnx/Elf">m10-install-patcher</asset>
         <asset path="lib/libq10dsp.so" type="Qnx/Elf">lib/libq10dsp.so</asset>
+        <asset path="lib/libq10video.so" type="Qnx/Elf">lib/libq10video.so</asset>
     </configuration>
 
     <entryPoint id="Messenger10">

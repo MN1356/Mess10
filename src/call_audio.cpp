@@ -627,9 +627,9 @@ void CallAudioPlayer::rxLoop()
             break;
         }
         QMutexLocker rxLock(&m_rxMu);
-        if (m_rxQueue.size() >= 12) {
+        if (m_rxQueue.size() >= 32) {
             qWarning() << "[CallAudio] rxQueue overflow, dropping packet";
-            while (m_rxQueue.size() >= 12) {
+            while (m_rxQueue.size() >= 32) {
                 m_rxQueue.dequeue();
             }
         }
@@ -779,7 +779,6 @@ void CallAudioPlayer::run()
         std::memset(&initPlaySt, 0, sizeof(initPlaySt));
         initPlaySt.channel = SND_PCM_CHANNEL_PLAYBACK;
         bool initStOk = (snd_pcm_plugin_status(playPcm, &initPlaySt) >= 0);
-        int lastPlayUnderrun = initStOk ? static_cast<int>(initPlaySt.underrun) : 0;
         qint64 playQueuedUntilUs = monotonicUs();
         bool playNeedsPriming = true;
         int playEagainStreak = 0;
@@ -793,8 +792,7 @@ void CallAudioPlayer::run()
         opus_int16 dspOut[kFrameSamples];
         opus_int16 hpfBuf[kFrameSamples];
         opus_int16 decPcmBuf[kFrameSamples * 6];
-        opus_int16 lastDecodedPcm[kFrameSamples];
-        std::memset(lastDecodedPcm, 0, sizeof(lastDecodedPcm));
+        opus_int16 lastDecodedSample = 0;
         unsigned char opusOut[512];
         QByteArray pcmAcc;
         QByteArray hwPlayPending;
@@ -841,7 +839,7 @@ void CallAudioPlayer::run()
                 hpf2PrevY = 0.0f;
                 capWarmupFrames = 8;
                 floorPadRun = 0;
-                std::memset(lastDecodedPcm, 0, sizeof(lastDecodedPcm));
+                lastDecodedSample = 0;
                 dsp.reset(useSpeaker);
                 opus_decoder_ctl(dec, OPUS_SET_GAIN(useSpeaker ? -768 : -1536));
                 if (!openCaptureAndPlayback(
@@ -855,7 +853,6 @@ void CallAudioPlayer::run()
                 std::memset(&initPlaySt, 0, sizeof(initPlaySt));
                 initPlaySt.channel = SND_PCM_CHANNEL_PLAYBACK;
                 initStOk = (snd_pcm_plugin_status(playPcm, &initPlaySt) >= 0);
-                lastPlayUnderrun = initStOk ? static_cast<int>(initPlaySt.underrun) : 0;
                 playQueuedUntilUs = monotonicUs();
                 playNeedsPriming = true;
                 playEagainStreak = 0;
@@ -879,8 +876,6 @@ void CallAudioPlayer::run()
                     playSt.status == SND_PCM_STATUS_OVERRUN ||
                     playSt.status >= SND_PCM_STATUS_ERROR) {
                     needPlayRecover = true;
-                } else if (playSt.status == SND_PCM_STATUS_RUNNING) {
-                    lastPlayUnderrun = static_cast<int>(playSt.underrun);
                 }
             }
             if (needPlayRecover) {
@@ -895,11 +890,11 @@ void CallAudioPlayer::run()
                 std::memset(&playSt, 0, sizeof(playSt));
                 playSt.channel = SND_PCM_CHANNEL_PLAYBACK;
                 playStOk = (snd_pcm_plugin_status(playPcm, &playSt) >= 0);
-                lastPlayUnderrun = playStOk ? static_cast<int>(playSt.underrun) : 0;
                 playQueuedUntilUs = monotonicUs();
                 playNeedsPriming = true;
                 playEagainStreak = 0;
                 floorPadRun = 0;
+                lastDecodedSample = 0;
                 if (pcmAcc.size() > targetHw + kFrameBytes * 2) {
                     pcmAcc = pcmAcc.right(targetHw);
                 }
@@ -1096,11 +1091,7 @@ void CallAudioPlayer::run()
                     if (v > peakAbs) peakAbs = v;
                 }
                 if (peakAbs > maxPlayPeak) maxPlayPeak = peakAbs;
-                if (samples >= kFrameSamples) {
-                    std::memcpy(lastDecodedPcm, decPcmBuf + (samples - kFrameSamples), kFrameBytes);
-                } else {
-                    std::memset(lastDecodedPcm, 0, sizeof(lastDecodedPcm));
-                }
+                lastDecodedSample = decPcmBuf[samples - 1];
                 pcmAcc.append(reinterpret_cast<const char *>(decPcmBuf), samples * static_cast<int>(sizeof(opus_int16)));
                 framesPlayed++;
                 if (framesPlayed == 1 || (framesPlayed % 100) == 0) {
@@ -1119,22 +1110,20 @@ void CallAudioPlayer::run()
             }
 
             // 4. Anti-underrun safety floor: prevent SND_PCM_STOP_ROLLOVER DMA ring from looping stale audio
-            if (playRunning && hwLeadMs < 45 && pcmAcc.size() < frag16k) {
+            if (playRunning && hwLeadMs < 25 && pcmAcc.size() < frag16k) {
                 QByteArray padBytes(frag16k, 0);
                 opus_int16 *padPtr = reinterpret_cast<opus_int16 *>(padBytes.data());
                 int padSamples = frag16k / static_cast<int>(sizeof(opus_int16));
                 floorPadRun++;
                 floorPadFrames++;
-                if (floorPadRun == 1) {
-                    int fadeSamples = qMin(padSamples, kFrameSamples);
+                if (floorPadRun == 1 && lastDecodedSample != 0) {
+                    int fadeSamples = qMin(padSamples, 64);
                     for (int i = 0; i < fadeSamples; ++i) {
-                        float fade = static_cast<float>(fadeSamples - 1 - i) / static_cast<float>(fadeSamples);
-                        padPtr[i] = static_cast<opus_int16>(static_cast<float>(lastDecodedPcm[i]) * fade);
+                        float fade = static_cast<float>(fadeSamples - i) / static_cast<float>(fadeSamples + 1);
+                        padPtr[i] = static_cast<opus_int16>(static_cast<float>(lastDecodedSample) * fade);
                     }
-                    std::memset(lastDecodedPcm, 0, sizeof(lastDecodedPcm));
-                } else {
-                    std::memset(lastDecodedPcm, 0, sizeof(lastDecodedPcm));
                 }
+                lastDecodedSample = 0;
                 pcmAcc.append(padBytes);
             }
 
@@ -1181,7 +1170,6 @@ void CallAudioPlayer::run()
                         std::memset(&playSt, 0, sizeof(playSt));
                         playSt.channel = SND_PCM_CHANNEL_PLAYBACK;
                         if (snd_pcm_plugin_status(playPcm, &playSt) >= 0) {
-                            lastPlayUnderrun = static_cast<int>(playSt.underrun);
                             if (playSt.status == SND_PCM_STATUS_RUNNING) {
                                 playNeedsPriming = false;
                             }
@@ -1196,7 +1184,6 @@ void CallAudioPlayer::run()
                         playSt.channel = SND_PCM_CHANNEL_PLAYBACK;
                         if (snd_pcm_plugin_status(playPcm, &playSt) >= 0 &&
                             playSt.status == SND_PCM_STATUS_RUNNING) {
-                            lastPlayUnderrun = static_cast<int>(playSt.underrun);
                             playNeedsPriming = false;
                         }
                     }
@@ -1208,7 +1195,6 @@ void CallAudioPlayer::run()
                         std::memset(&playSt, 0, sizeof(playSt));
                         playSt.channel = SND_PCM_CHANNEL_PLAYBACK;
                         playStOk = (snd_pcm_plugin_status(playPcm, &playSt) >= 0);
-                        lastPlayUnderrun = playStOk ? static_cast<int>(playSt.underrun) : 0;
                         playQueuedUntilUs = monotonicUs();
                         playNeedsPriming = true;
                         playEagainStreak = 0;
@@ -1228,7 +1214,6 @@ void CallAudioPlayer::run()
                 std::memset(&playSt, 0, sizeof(playSt));
                 playSt.channel = SND_PCM_CHANNEL_PLAYBACK;
                 playStOk = (snd_pcm_plugin_status(playPcm, &playSt) >= 0);
-                lastPlayUnderrun = playStOk ? static_cast<int>(playSt.underrun) : 0;
                 playQueuedUntilUs = monotonicUs();
                 playNeedsPriming = true;
                 dsp.reset(useSpeaker);

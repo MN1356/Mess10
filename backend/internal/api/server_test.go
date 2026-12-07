@@ -285,6 +285,9 @@ func (f *fakeService) HangupCall(_ context.Context) error { return nil }
 func (f *fakeService) StreamCallAudioRx(_ context.Context, _ io.Writer, _ func()) error {
 	return nil
 }
+func (f *fakeService) StreamCallVideoRx(_ context.Context, _ io.Writer, _ func()) error {
+	return nil
+}
 func (f *fakeService) WriteCallAudioTx(_ context.Context, _ io.Reader) error {
 	return nil
 }

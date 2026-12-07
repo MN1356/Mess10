@@ -30,12 +30,28 @@ Sheet {
             horizontalAlignment: HorizontalAlignment.Fill
             verticalAlignment: VerticalAlignment.Fill
             background: Color.create(backend.pageBg)
-            leftPadding: ui.du(2.5)
-            rightPadding: ui.du(2.5)
-            topPadding: ui.du(2.0)
-            bottomPadding: ui.du(3.0)
             layout: DockLayout {
             }
+
+            // Full-bleed remote H.264 video layer when video frames arrive
+            ImageView {
+                visible: backend.callType == "video" && backend.hasRemoteVideo
+                image: backend.remoteVideoImage
+                loadEffect: ImageViewLoadEffect.None
+                scalingMethod: ScalingMethod.AspectFit
+                horizontalAlignment: HorizontalAlignment.Fill
+                verticalAlignment: VerticalAlignment.Fill
+            }
+
+            Container {
+                horizontalAlignment: HorizontalAlignment.Fill
+                verticalAlignment: VerticalAlignment.Fill
+                leftPadding: ui.du(2.5)
+                rightPadding: ui.du(2.5)
+                topPadding: ui.du(2.0)
+                bottomPadding: ui.du(3.0)
+                layout: DockLayout {
+                }
 
             // Top row: E2EE lock + Messenger badge + circular Minimize button
             Container {
@@ -104,6 +120,7 @@ Sheet {
 
             // Center: halo + caller circular avatar photo (or initial), name, live timer/status
             Container {
+                visible: !(backend.callType == "video" && backend.hasRemoteVideo)
                 horizontalAlignment: HorizontalAlignment.Center
                 verticalAlignment: VerticalAlignment.Center
                 bottomMargin: ui.du(4.0)
@@ -490,6 +507,7 @@ Sheet {
                         }
                     }
                 }
+            }
             }
         }
     }

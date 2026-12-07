@@ -167,4 +167,21 @@ func TestSFrameDecryptWithPrefixAndRBSP(t *testing.T) {
 	if err != nil || kid2 != 1 || ctr2 != 78 || !bytes.Equal(dec2, append(append([]byte{}, prefix...), plainBody...)) {
 		t.Fatalf("aadWithPrefix=true failed: err=%v kid=%d ctr=%d dec=%x", err, kid2, ctr2, dec2)
 	}
+
+	// Verify Annex-B start code + unencrypted 2-byte NAL header AAD mode (aadMode=4, 61 e0).
+	prefix79 := []byte{0x61, 0xe0}
+	trailer79 := buildSFrameTrailer(1, 79)
+	enc79, err := ring.EncryptFrame(plainBody, 1, 79)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct79 := enc79[:len(plainBody)]
+	aad79 := append(append([]byte{0x00, 0x00, 0x00, 0x01}, prefix79...), trailer79...)
+	nonce79 := sframeNonce(entry.salt, 79)
+	tag79 := gcmTag(entry.blk, nonce79[:], aad79, ct79)
+	pkt79 := append(append(append(append([]byte{}, prefix79...), ct79...), tag79[:sframeTagLen]...), trailer79...)
+	dec79, kid79, ctr79, err := ring.decryptFrameAdvanced(pkt79, 2, sframeTagLen, 4, false)
+	if err != nil || kid79 != 1 || ctr79 != 79 || !bytes.Equal(dec79, append(append([]byte{}, prefix79...), plainBody...)) {
+		t.Fatalf("aadMode=4 failed: err=%v kid=%d ctr=%d dec=%x", err, kid79, ctr79, dec79)
+	}
 }

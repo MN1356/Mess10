@@ -83,6 +83,14 @@ func (m *Manager) SubmitNativeLogin(ctx context.Context, inputs map[string]strin
 	for k, v := range inputs {
 		clean[k] = v
 	}
+	for _, key := range []string{"username", "email", "identifier", "contact_point"} {
+		if val := strings.TrimSpace(clean[key]); val != "" {
+			m.mu.Lock()
+			m.pendingLoginEmail = val
+			m.mu.Unlock()
+			break
+		}
+	}
 	return m.runNativeLoginStepLocked(m.nativeLoginCli, m.nativeLoginPlat, clean)
 }
 
