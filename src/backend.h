@@ -301,6 +301,10 @@ public:
 private:
     void applyTheme();
     void startDaemon();
+    void invokeHeadlessStart();
+    void acquireUiForegroundLock();
+    void releaseUiForegroundLock();
+    bool isHeadlessRunning() const;
     void setBusy(bool b);
     void postMessageNotification(const QString &threadId, const QVariantMap &msg);
     void clearThreadNotification(const QString &threadId);
@@ -393,6 +397,10 @@ private:
     bool m_hasMoreHistory;
     bool m_autoLoginTried;
     bool m_appFullscreen;
+    int m_uiFgLockFd;
+    int m_healthMissCount;
+    bool m_pendingCallAccept;
+    bool m_eventsPrimed;
     VoiceRecorder *m_voiceRecorder;
     QTimer *m_voiceTimer;
     bool m_voiceRecording;

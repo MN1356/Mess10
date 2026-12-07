@@ -30,6 +30,10 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
+
 static QString toFileUri(const QString &path);
 
 using namespace bb::cascades;
@@ -77,6 +81,10 @@ Backend::Backend(QObject *parent)
     , m_hasMoreHistory(false)
     , m_autoLoginTried(false)
     , m_appFullscreen(true)
+    , m_uiFgLockFd(-1)
+    , m_healthMissCount(0)
+    , m_pendingCallAccept(false)
+    , m_eventsPrimed(false)
     , m_voiceRecorder(new VoiceRecorder(this))
     , m_voiceTimer(new QTimer(this))
     , m_voiceRecording(false)
@@ -141,7 +149,9 @@ Backend::Backend(QObject *parent)
     connect(m_invoke, SIGNAL(childCardDone(const bb::system::CardDoneMessage &)), this, SLOT(onChildCardDone(const bb::system::CardDoneMessage &)));
     m_hub->init();
 
-    startDaemon();
+    acquireUiForegroundLock();
+    invokeHeadlessStart();
+    probeHealth();
     m_healthTimer->start();
 }
 
@@ -157,6 +167,7 @@ void Backend::shutdown()
     }
     m_shuttingDown = true;
     m_healthTimer->stop();
+    releaseUiForegroundLock();
     dismissIncomingCallDialog();
     cancelVoiceRecord();
     if (m_callAudio) {
@@ -633,15 +644,27 @@ void Backend::onHealthFinished()
     QString err;
     QVariant v = parseJsonReply(reply, &err);
     if (!v.isValid() || v.type() != QVariant::Map) {
+        if (!m_daemonReady) {
+            ++m_healthMissCount;
+            if (m_healthMissCount == 12 && m_daemon && m_daemon->state() == QProcess::NotRunning) {
+                qWarning() << "Headless daemon did not respond; starting local fallback daemon";
+                startDaemon();
+            }
+        }
         return;
     }
 
+    m_healthMissCount = 0;
     bool wasReady = m_daemonReady;
     bool wasLoggedIn = m_loggedIn;
     m_daemonReady = true;
     m_healthTimer->stop();
 
     applyStatusMap(v.toMap());
+    if (m_pendingCallAccept) {
+        m_pendingCallAccept = false;
+        acceptCall();
+    }
     if (!wasReady && !m_polling) {
         pollEvents();
     }
@@ -1388,14 +1411,29 @@ void Backend::onLogsFinished()
     reply->deleteLater();
     QString err;
     QVariant v = parseJsonReply(reply, &err);
+    QString daemonLogs;
     if (!v.isValid() || v.type() != QVariant::Map) {
-        m_debugLogs = "Failed to fetch logs: " + err;
+        daemonLogs = "Failed to fetch logs: " + err;
     } else {
-        m_debugLogs = v.toMap().value("logs").toString();
-        if (m_debugLogs.isEmpty()) {
-            m_debugLogs = "(no logs yet)";
+        daemonLogs = v.toMap().value("logs").toString();
+        if (daemonLogs.isEmpty()) {
+            daemonLogs = "(no logs yet)";
         }
     }
+
+    QString headlessHeader = QString("[Headless] running=%1\n").arg(isHeadlessRunning() ? "true" : "false");
+    QFile hf(QDir::homePath() + "/headless.log");
+    if (hf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        const qint64 sz = hf.size();
+        if (sz > 3072) {
+            hf.seek(sz - 3072);
+        }
+        const QString hTail = QString::fromUtf8(hf.readAll()).trimmed();
+        if (!hTail.isEmpty()) {
+            headlessHeader += hTail + "\n";
+        }
+    }
+    m_debugLogs = headlessHeader + "\n[Daemon]\n" + daemonLogs;
     emit logsChanged();
 }
 
@@ -1816,6 +1854,18 @@ void Backend::onAcceptCallFinished()
     if (m_callState.isEmpty()) {
         m_callState = "connected";
     }
+    if (m_callCallerName.isEmpty()) {
+        m_callCallerName = m.value("caller_name").toString().trimmed();
+        if (m_callCallerName.isEmpty()) {
+            m_callCallerName = m.value("caller_id").toString().trimmed();
+        }
+    }
+    if (m_callType.isEmpty()) {
+        m_callType = m.value("call_type").toString().trimmed();
+        if (m_callType.isEmpty()) {
+            m_callType = "voice";
+        }
+    }
     if (m_callState == "connected" && !m_callDurationTimer->isActive()) {
         m_callSeconds = 0;
         m_callDurationTimer->start();
@@ -1918,6 +1968,10 @@ void Backend::onEventsFinished()
         return;
     }
 
+    const bool wasPrimed = m_eventsPrimed;
+    m_eventsPrimed = true;
+    const bool headlessActive = isHeadlessRunning();
+
     QVariantMap payload = v.toMap();
     qulonglong seq = payload.value("seq").toULongLong();
     if (seq > m_sinceSeq) {
@@ -1943,7 +1997,10 @@ void Backend::onEventsFinished()
                 }
                 appendOrPrependMessage(msg, true);
             }
-            if (!msg.value("is_self").toBool() && (!m_appFullscreen || tid != m_activeThreadId)) {
+            const bool shouldNotify = !msg.value("is_self").toBool()
+                && (wasPrimed || !headlessActive)
+                && ((m_appFullscreen && tid != m_activeThreadId) || (!m_appFullscreen && !headlessActive));
+            if (shouldNotify) {
                 postMessageNotification(tid, msg);
             }
             refreshThreads();
@@ -1997,7 +2054,7 @@ void Backend::onEventsFinished()
                     m_callType = "voice";
                 }
                 emit callChanged();
-                if (st == "ringing" && !m_appFullscreen) {
+                if (st == "ringing" && !m_appFullscreen && !headlessActive) {
                     showIncomingCallDialog(m_callCallerName, m_callType);
                 }
             } else if (st == "connected") {
@@ -2733,9 +2790,75 @@ void Backend::onIncomingCallDialogFinished(bb::platform::NotificationResult::Typ
     }
 }
 
+void Backend::acquireUiForegroundLock()
+{
+    if (m_uiFgLockFd >= 0) {
+        return;
+    }
+    const QByteArray path = (QDir::homePath() + "/ui_fg.lock").toLocal8Bit();
+    int fd = ::open(path.constData(), O_RDWR | O_CREAT, 0600);
+    if (fd < 0) {
+        return;
+    }
+    struct flock fl;
+    std::memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = 0;
+    fl.l_len = 0;
+    if (::fcntl(fd, F_SETLK, &fl) == -1) {
+        ::close(fd);
+        return;
+    }
+    m_uiFgLockFd = fd;
+}
+
+void Backend::releaseUiForegroundLock()
+{
+    if (m_uiFgLockFd >= 0) {
+        ::close(m_uiFgLockFd);
+        m_uiFgLockFd = -1;
+    }
+}
+
+bool Backend::isHeadlessRunning() const
+{
+    const QByteArray path = (QDir::homePath() + "/headless.lock").toLocal8Bit();
+    int fd = ::open(path.constData(), O_RDONLY);
+    if (fd < 0) {
+        return false;
+    }
+    struct flock fl;
+    std::memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = 0;
+    fl.l_len = 0;
+    bool locked = false;
+    if (::fcntl(fd, F_GETLK, &fl) == 0 && fl.l_type != F_UNLCK) {
+        locked = true;
+    }
+    ::close(fd);
+    return locked;
+}
+
+void Backend::invokeHeadlessStart()
+{
+    if (isHeadlessRunning()) {
+        return;
+    }
+    bb::system::InvokeRequest req;
+    req.setTarget("io.github.nhatu3rn.messengerbb10.service");
+    req.setAction("io.github.nhatu3rn.messengerbb10.service.START");
+    req.setMimeType("*");
+    req.setUri(QUrl("data://local"));
+    m_invoke->invoke(req);
+}
+
 void Backend::onAppFullscreen()
 {
     m_appFullscreen = true;
+    acquireUiForegroundLock();
     dismissIncomingCallDialog();
     if (!m_activeThreadId.isEmpty()) {
         clearThreadNotification(m_activeThreadId);
@@ -2745,6 +2868,7 @@ void Backend::onAppFullscreen()
 void Backend::onAppBackgrounded()
 {
     m_appFullscreen = false;
+    releaseUiForegroundLock();
 }
 
 void Backend::tryOpenPendingThread()
@@ -2808,8 +2932,12 @@ void Backend::onInvoked(const bb::system::InvokeRequest &req)
     if (action == "bb.action.OPEN" || action == "bb.action.VIEW") {
         const QString tid = extractThreadIdFromInvoke(req);
         if (tid == QLatin1String("call_accept")) {
-            if (m_callState == "ringing") {
-                acceptCall();
+            if (m_daemonReady) {
+                if (m_callState.isEmpty() || m_callState == "ringing") {
+                    acceptCall();
+                }
+            } else {
+                m_pendingCallAccept = true;
             }
             return;
         }
