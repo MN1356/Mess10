@@ -897,3 +897,47 @@ func TestLoginDevicePersistsAcrossLogoutAndSessionCtxStaysAlive(t *testing.T) {
 		t.Fatalf("expected session context to be canceled after resetNativeLoginLocked")
 	}
 }
+
+func TestCallThreadSnippetPreview(t *testing.T) {
+	if got := messageSnippet(&Message{Kind: "call", CallType: "video", CallMissed: true}); got == "" {
+		t.Fatalf("expected non-empty snippet for missed video call without Text")
+	}
+
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.threads[777] = &Thread{
+		ID:             777,
+		Name:           "Alice",
+		Snippet:        "",
+		LastActivityMs: 2000,
+	}
+	mgr.upsertMessageLocked(&Message{
+		ID:          "call-1",
+		ThreadID:    777,
+		Kind:        "call",
+		CallType:    "audio",
+		CallMissed:  true,
+		TimestampMs: 1995,
+	}, true)
+	var sawThreadUpdate bool
+	for _, ev := range mgr.events {
+		if ev.Type == "thread_update" && ev.ThreadID == 777 && ev.Thread != nil && ev.Thread.Snippet != "" {
+			sawThreadUpdate = true
+		}
+	}
+	mgr.ingestTableLocked(&table.LSTable{
+		LSUpdateThreadSnippet: []*table.LSUpdateThreadSnippet{
+			{ThreadKey: 777, Snippet: ""},
+		},
+	}, false)
+	threads := mgr.sortedThreadsLocked()
+	mgr.mu.Unlock()
+
+	if !sawThreadUpdate {
+		t.Fatalf("expected thread_update event when call message populates empty thread snippet")
+	}
+	if len(threads) != 1 || threads[0].Snippet == "" {
+		t.Fatalf("expected non-empty call snippet in Threads(), got %+v", threads)
+	}
+}

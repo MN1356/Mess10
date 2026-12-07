@@ -827,7 +827,11 @@ func (m *Manager) Threads() ([]Thread, error) {
 func (m *Manager) sortedThreadsLocked() []Thread {
 	out := make([]Thread, 0, len(m.threads))
 	for _, th := range m.threads {
-		out = append(out, *th)
+		cp := *th
+		if strings.TrimSpace(cp.Snippet) == "" {
+			cp.Snippet = m.latestMessageSnippetLocked(th.ID)
+		}
+		out = append(out, cp)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].LastActivityMs != out[j].LastActivityMs {
@@ -3945,7 +3949,11 @@ func (m *Manager) ingestTableLocked(tbl *table.LSTable, isInitial bool) {
 	for _, sn := range tbl.LSUpdateThreadSnippet {
 		key := m.mapThreadKeyLocked(sn.ThreadKey)
 		if th, ok := m.threads[key]; ok {
-			th.Snippet = sn.Snippet
+			if strings.TrimSpace(sn.Snippet) != "" {
+				th.Snippet = sn.Snippet
+			} else if strings.TrimSpace(th.Snippet) == "" {
+				th.Snippet = m.latestMessageSnippetLocked(key)
+			}
 			if !isInitial {
 				cp := *th
 				m.pushEventLocked(Event{Type: "thread_update", ThreadID: th.ID, Thread: &cp})
@@ -4557,6 +4565,9 @@ func messageSnippet(msg *Message) string {
 	if msg.Text != "" {
 		return msg.Text
 	}
+	if msg.Kind == "call" {
+		return formatCallSummary(msg.CallType == "video", msg.CallMissed, false, 0)
+	}
 	if msg.FileName != "" {
 		return "[File] " + msg.FileName
 	}
@@ -4570,6 +4581,39 @@ func messageSnippet(msg *Message) string {
 		return msg.LinkTitle
 	}
 	return msg.LinkURL
+}
+
+func (m *Manager) latestMessageSnippetLocked(threadID int64) string {
+	list := m.messages[threadID]
+	if len(list) == 0 {
+		return ""
+	}
+	return messageSnippet(list[len(list)-1])
+}
+
+func (m *Manager) refreshThreadSnippetFromMsgLocked(msg *Message, publish bool) {
+	if msg == nil {
+		return
+	}
+	th, ok := m.threads[msg.ThreadID]
+	if !ok {
+		return
+	}
+	list := m.messages[msg.ThreadID]
+	isLatest := len(list) > 0 && list[len(list)-1].ID == msg.ID
+	if msg.TimestampMs < th.LastActivityMs && !(isLatest && strings.TrimSpace(th.Snippet) == "") {
+		return
+	}
+	if msg.TimestampMs > th.LastActivityMs {
+		th.LastActivityMs = msg.TimestampMs
+	}
+	if snippet := messageSnippet(msg); snippet != "" && th.Snippet != snippet {
+		th.Snippet = snippet
+		if publish {
+			cp := *th
+			m.pushEventLocked(Event{Type: "thread_update", ThreadID: th.ID, Thread: &cp})
+		}
+	}
 }
 
 func (m *Manager) upsertMessageLocked(msg *Message, publish bool) {
@@ -4658,9 +4702,12 @@ func (m *Manager) upsertMessageLocked(msg *Message, publish bool) {
 					}
 				}
 			}
-			if changed && publish {
-				cp := cloneMessage(existing)
-				m.pushEventLocked(Event{Type: "message", ThreadID: msg.ThreadID, Message: &cp})
+			if changed {
+				m.refreshThreadSnippetFromMsgLocked(existing, publish)
+				if publish {
+					cp := cloneMessage(existing)
+					m.pushEventLocked(Event{Type: "message", ThreadID: msg.ThreadID, Message: &cp})
+				}
 			}
 			break
 		}
@@ -4684,12 +4731,7 @@ func (m *Manager) upsertMessageLocked(msg *Message, publish bool) {
 	}
 	m.messages[msg.ThreadID] = list
 
-	if th, ok := m.threads[msg.ThreadID]; ok && msg.TimestampMs >= th.LastActivityMs {
-		th.LastActivityMs = msg.TimestampMs
-		if snippet := messageSnippet(msg); snippet != "" {
-			th.Snippet = snippet
-		}
-	}
+	m.refreshThreadSnippetFromMsgLocked(msg, publish)
 
 	if publish {
 		cp := cloneMessage(msg)
