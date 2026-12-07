@@ -39,6 +39,7 @@ type NativeLoginStep struct {
 	Instructions string             `json:"instructions,omitempty"`
 	CanCancel    bool               `json:"can_cancel,omitempty"`
 	ImagePath    string             `json:"image_path,omitempty"`
+	WebviewURL   string             `json:"webview_url,omitempty"`
 	Fields       []NativeLoginField `json:"fields,omitempty"`
 	Status       *Status            `json:"status,omitempty"`
 }
@@ -208,19 +209,35 @@ func (m *Manager) runNativeLoginStepLocked(
 	}
 
 	if err != nil {
+		var cpErr bloks.CheckpointError
+		isCheckpoint := errors.As(err, &cpErr) || errors.Is(err, httpclient.ErrCheckpointRequired) || errors.Is(err, loginerrors.Checkpoint)
+		isRecaptchaErr := errors.Is(err, loginerrors.ReCaptcha)
 		if errors.Is(err, loginerrors.PhoneNumber) {
+			m.logger.Warn().Err(err).Str("platform", plat.String()).Msg("Native MessengerLite login requires phone/browser verification")
 			return &NativeLoginStep{
 				Type:         "cookies",
 				StepID:       "phone_cookies",
 				Instructions: "Meta requires phone/browser verification. Paste Facebook cookies below to link your session.",
 			}, nil
 		}
-		m.logger.Warn().Err(err).Msg("Native MessengerLite login step error")
+		m.logger.Warn().
+			Err(err).
+			Str("platform", plat.String()).
+			Bool("checkpoint", isCheckpoint).
+			Bool("recaptcha", isRecaptchaErr).
+			Msg("Native MessengerLite login step error")
 		return nil, formatNativeLoginErr(err)
 	}
 
 	if step != nil {
 		out := m.convertBridgeLoginStep(step)
+		m.logger.Info().
+			Str("step_id", out.StepID).
+			Str("type", out.Type).
+			Bool("has_webview_url", out.WebviewURL != "").
+			Int("field_count", len(out.Fields)).
+			Bool("can_cancel", out.CanCancel).
+			Msg("Native MessengerLite login step")
 		return out, nil
 	}
 	if newCookies == nil {
@@ -275,6 +292,15 @@ func (m *Manager) convertBridgeLoginStep(step *bridgev2.LoginStep) *NativeLoginS
 		out.CanCancel = step.DisplayAndWaitParams.CanCancel
 		if out.Instructions == "" && step.DisplayAndWaitParams.Data != "" {
 			out.Instructions = step.DisplayAndWaitParams.Data
+		}
+	}
+	if step.CookiesParams != nil {
+		out.WebviewURL = strings.TrimSpace(step.CookiesParams.URL)
+		if strings.Contains(strings.ToLower(step.StepID), "recaptcha") && out.WebviewURL != "" {
+			out.Type = "recaptcha"
+			if out.Instructions == "" {
+				out.Instructions = "Complete the Facebook reCAPTCHA below to continue, or switch to Cookies login if it fails to load on BlackBerry 10."
+			}
 		}
 	}
 	if step.UserInputParams != nil {

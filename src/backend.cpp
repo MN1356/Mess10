@@ -585,6 +585,7 @@ QString Backend::nativeStepId() const { return m_nativeStepId; }
 QString Backend::nativeInstructions() const { return m_nativeInstructions; }
 bool Backend::nativeCanCancel() const { return m_nativeCanCancel; }
 QString Backend::nativeImageUrl() const { return m_nativeImageUrl; }
+QString Backend::nativeWebviewUrl() const { return m_nativeWebviewUrl; }
 QVariantList Backend::nativeFields() const { return m_nativeFields; }
 QString Backend::nativeSelectFieldId() const { return m_nativeSelectFieldId; }
 QVariantList Backend::nativeSelectOptions() const { return m_nativeSelectOptions; }
@@ -826,6 +827,7 @@ void Backend::resetNativeLogin()
     m_nativeInstructions.clear();
     m_nativeCanCancel = false;
     m_nativeImageUrl.clear();
+    m_nativeWebviewUrl.clear();
     m_nativeFields.clear();
     m_nativeSelectFieldId.clear();
     m_nativeSelectOptions.clear();
@@ -849,6 +851,7 @@ void Backend::startNativeLogin(const QString &platform)
     m_nativeInstructions.clear();
     m_nativeCanCancel = false;
     m_nativeImageUrl.clear();
+    m_nativeWebviewUrl.clear();
     m_nativeFields.clear();
     m_nativeSelectFieldId.clear();
     m_nativeSelectOptions.clear();
@@ -958,6 +961,7 @@ void Backend::onNativeLoginFinished()
     m_nativeInstructions = m.value("instructions").toString();
     m_nativeCanCancel = m.value("can_cancel").toBool();
     m_nativeImageUrl = toFileUri(m.value("image_path").toString());
+    m_nativeWebviewUrl = m.value("webview_url").toString();
     m_nativeFields.clear();
     m_nativeSelectFieldId.clear();
     m_nativeSelectOptions.clear();

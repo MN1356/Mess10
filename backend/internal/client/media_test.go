@@ -511,6 +511,29 @@ func TestNativeLoginStepConversionAndDevicePersistence(t *testing.T) {
 	if converted.Type != "user_input" || !converted.CanCancel || len(converted.Fields) != 1 || converted.Fields[0].ID != "code" {
 		t.Fatalf("unexpected converted LoginStep: %+v", converted)
 	}
+
+	recaptchaStep := mgr2.convertBridgeLoginStep(&bridgev2.LoginStep{
+		Type:         bridgev2.LoginStepTypeCookies,
+		StepID:       "com.beeper.meta.login.recaptcha",
+		Instructions: l10n.Unlocalized("Solve reCAPTCHA"),
+		CookiesParams: &bridgev2.LoginCookiesParams{
+			URL: "https://m.facebook.com/recaptcha/challenge",
+		},
+	})
+	if recaptchaStep.Type != "recaptcha" || recaptchaStep.WebviewURL != "https://m.facebook.com/recaptcha/challenge" {
+		t.Fatalf("expected recaptcha step conversion, got: %+v", recaptchaStep)
+	}
+
+	cookieStep := mgr2.convertBridgeLoginStep(&bridgev2.LoginStep{
+		Type:   bridgev2.LoginStepTypeCookies,
+		StepID: "com.beeper.meta.login.cookies",
+		CookiesParams: &bridgev2.LoginCookiesParams{
+			URL: "https://m.facebook.com/login/",
+		},
+	})
+	if cookieStep.Type != "cookies" || cookieStep.WebviewURL != "https://m.facebook.com/login/" {
+		t.Fatalf("expected non-recaptcha cookies step to stay cookies, got: %+v", cookieStep)
+	}
 }
 
 func TestBuildCircleAvatarPNG(t *testing.T) {

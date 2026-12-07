@@ -384,6 +384,58 @@ Sheet {
                     }
 
                     Container {
+                        visible: backend.nativeStepType == "recaptcha"
+                        bottomPadding: 10
+                        layout: StackLayout {
+                            orientation: LayoutOrientation.TopToBottom
+                        }
+                        Label {
+                            bottomMargin: 6
+                            multiline: true
+                            text: backend.i18n.cookiesTip
+                            textStyle {
+                                fontSize: FontSize.XSmall
+                                color: Color.create(backend.secondaryText)
+                            }
+                        }
+                        WebView {
+                            id: recaptchaWebView
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            preferredHeight: ui.du(52)
+                            url: backend.nativeStepType == "recaptcha" ? backend.nativeWebviewUrl : ""
+                            settings.javaScriptEnabled: true
+                            onLoadingChanged: {
+                                if (loadRequest.status == WebLoadStatus.Succeeded) {
+                                    recaptchaWebView.evaluateJavaScript(
+                                        "window.FbLoginRecaptcha={onRecaptcha:function(d){try{var p=(typeof d==='string')?JSON.parse(d):d;var t=(p&&p['g-recaptcha-response'])?p['g-recaptcha-response']:'';if(t){navigator.cascades.postMessage('recaptcha_token:'+t);}}catch(e){}}};",
+                                        JavaScriptWorld.Normal
+                                    );
+                                }
+                            }
+                            onMessageReceived: {
+                                if (message && message.data) {
+                                    var msgStr = "" + message.data;
+                                    if (msgStr.indexOf("recaptcha_token:") === 0 && !backend.busy) {
+                                        var tok = msgStr.substring(16);
+                                        if (tok.length > 0) {
+                                            backend.submitNativeLogin({"recaptcha_token": tok}, "");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Button {
+                            topMargin: 8
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            text: backend.i18n.tabCookies
+                            enabled: !backend.busy
+                            onClicked: {
+                                authMode.selectedIndex = 1;
+                            }
+                        }
+                    }
+
+                    Container {
                         visible: backend.nativeStepType == "display_and_wait"
                         topPadding: 8
                         bottomPadding: 8

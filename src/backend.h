@@ -103,6 +103,7 @@ class Backend : public QObject
     Q_PROPERTY(QString nativeInstructions READ nativeInstructions NOTIFY nativeLoginChanged)
     Q_PROPERTY(bool nativeCanCancel READ nativeCanCancel NOTIFY nativeLoginChanged)
     Q_PROPERTY(QString nativeImageUrl READ nativeImageUrl NOTIFY nativeLoginChanged)
+    Q_PROPERTY(QString nativeWebviewUrl READ nativeWebviewUrl NOTIFY nativeLoginChanged)
     Q_PROPERTY(QVariantList nativeFields READ nativeFields NOTIFY nativeLoginChanged)
     Q_PROPERTY(QString nativeSelectFieldId READ nativeSelectFieldId NOTIFY nativeLoginChanged)
     Q_PROPERTY(QVariantList nativeSelectOptions READ nativeSelectOptions NOTIFY nativeLoginChanged)
@@ -184,6 +185,7 @@ public:
     QString nativeInstructions() const;
     bool nativeCanCancel() const;
     QString nativeImageUrl() const;
+    QString nativeWebviewUrl() const;
     QVariantList nativeFields() const;
     QString nativeSelectFieldId() const;
     QVariantList nativeSelectOptions() const;
@@ -433,6 +435,7 @@ private:
     QString m_nativeInstructions;
     bool m_nativeCanCancel;
     QString m_nativeImageUrl;
+    QString m_nativeWebviewUrl;
     QVariantList m_nativeFields;
     QString m_nativeSelectFieldId;
     QVariantList m_nativeSelectOptions;
