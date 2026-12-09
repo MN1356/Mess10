@@ -111,12 +111,31 @@ func (table *LSTable) WrapMessages() (upsert map[int64]*UpsertMessages, insert [
 		if msg := messageMap[update.MessageID]; msg != nil && msg.ThreadKey == update.ThreadKey {
 			msg.PollID = update.PollID
 			msg.PollEventType = update.MessageEventType
+			if msg.Text == "" && update.MessageText != "" {
+				msg.Text = update.MessageText
+			}
 		}
 	}
 	for _, poll := range table.LSVerifyPollExists {
 		if msg := messageMap[poll.MessageID]; msg != nil && msg.ThreadKey == poll.ThreadKey {
 			msg.PollID = poll.PollID
 			msg.PollEventType = poll.MessageEventType
+		}
+	}
+	for _, cta := range table.LSApplyAdminMessageCTAV2 {
+		if cta.PollID == 0 && cta.Type != "admin_msg_poll_details" {
+			continue
+		}
+		if msg := messageMap[cta.MessageID]; msg != nil && msg.ThreadKey == cta.ThreadKey {
+			if msg.PollID == 0 {
+				msg.PollID = cta.PollID
+			}
+			if msg.PollQuestion == "" && cta.Question != "" {
+				msg.PollQuestion = cta.Question
+			}
+			if msg.PollEventType == 0 {
+				msg.PollEventType = PollEventCreate
+			}
 		}
 	}
 	pollCreations := make(map[int64]*WrappedMessage)
@@ -188,17 +207,26 @@ func (table *LSTable) WrapMessages() (upsert map[int64]*UpsertMessages, insert [
 		if ok {
 			wrappedXMA := &WrappedXMA{LSInsertXmaAttachment: xma, CTA: ctaMap[xma.AttachmentFbid]}
 			msg.XMAAttachments = append(msg.XMAAttachments, wrappedXMA)
-			if wrappedXMA.CTA != nil && strings.HasPrefix(wrappedXMA.CTA.Type_, "xma_poll_") &&
-				xma.AttachmentFbid == strconv.FormatInt(msg.PollID, 10) {
-				msg.PollQuestion = xma.ListItemsDescriptionText
-				if len(msg.PollOptions) == 0 && msg.PollEventType == PollEventCreate {
-					for _, option := range []PollOption{
-						{OptionID: xma.ListItemId1, Text: xma.ListItemTitleText1},
-						{OptionID: xma.ListItemId2, Text: xma.ListItemTitleText2},
-						{OptionID: xma.ListItemId3, Text: xma.ListItemTitleText3},
-					} {
-						if option.OptionID != 0 {
-							msg.PollOptions = append(msg.PollOptions, option)
+			if wrappedXMA.CTA != nil && strings.HasPrefix(wrappedXMA.CTA.Type_, "xma_poll_") {
+				if msg.PollID == 0 {
+					if pid, err := strconv.ParseInt(xma.AttachmentFbid, 10, 64); err == nil && pid > 0 {
+						msg.PollID = pid
+						if msg.PollEventType == 0 {
+							msg.PollEventType = PollEventCreate
+						}
+					}
+				}
+				if xma.AttachmentFbid == strconv.FormatInt(msg.PollID, 10) {
+					msg.PollQuestion = xma.ListItemsDescriptionText
+					if len(msg.PollOptions) == 0 {
+						for _, option := range []PollOption{
+							{OptionID: xma.ListItemId1, Text: xma.ListItemTitleText1},
+							{OptionID: xma.ListItemId2, Text: xma.ListItemTitleText2},
+							{OptionID: xma.ListItemId3, Text: xma.ListItemTitleText3},
+						} {
+							if option.OptionID != 0 {
+								msg.PollOptions = append(msg.PollOptions, option)
+							}
 						}
 					}
 				}

@@ -99,7 +99,7 @@ func (m *Manager) connectRPSignaling() {
 }
 
 func (m *Manager) runRPSignalingLoop(ctx context.Context, sock *dgw.Socket) {
-	backoff := 2 * time.Second
+	backoff := 1 * time.Second
 	for {
 		start := time.Now()
 		err := sock.Connect(ctx)
@@ -111,8 +111,8 @@ func (m *Manager) runRPSignalingLoop(ctx context.Context, sock *dgw.Socket) {
 		if ctx.Err() != nil {
 			return
 		}
-		if time.Since(start) > 2*time.Minute {
-			backoff = 2 * time.Second
+		if time.Since(start) > 15*time.Second {
+			backoff = 1 * time.Second
 		}
 		m.logger.Warn().Err(err).Dur("reconnect_in", backoff).Msg("RP signaling disconnected, reconnecting")
 		select {
@@ -120,10 +120,10 @@ func (m *Manager) runRPSignalingLoop(ctx context.Context, sock *dgw.Socket) {
 			return
 		case <-time.After(backoff):
 		}
-		if backoff < 60*time.Second {
+		if backoff < 6*time.Second {
 			backoff *= 2
-			if backoff > 60*time.Second {
-				backoff = 60 * time.Second
+			if backoff > 6*time.Second {
+				backoff = 6 * time.Second
 			}
 		}
 	}

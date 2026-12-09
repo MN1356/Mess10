@@ -1240,3 +1240,436 @@ func TestCompletedCallEnrichesCallMessageDuration(t *testing.T) {
 		t.Fatalf("expected updated message event with duration, got %+v", emitted)
 	}
 }
+
+func TestLightspeedPollCreateAndSnapshotUpdate(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	const threadID int64 = 9001
+	const pollID int64 = 778899
+
+	createTbl := &table.LSTable{
+		LSInsertMessage: []*table.LSInsertMessage{
+			{
+				ThreadKey:   threadID,
+				TimestampMs: 1700000001000,
+				MessageId:   "mid.$poll-create-1",
+				SenderId:    42,
+				Text:        "",
+			},
+		},
+		LSAddPollForThread: []*table.LSAddPollForThread{
+			{
+				PollID:                       pollID,
+				ThreadKey:                    threadID,
+				LastUpdateMessageID:          "mid.$poll-create-1",
+				LastUpdateMessageTimestampMS: 1700000001000,
+				LastUpdateMessageEventType:   table.PollEventCreate,
+			},
+		},
+		LSInsertAttachmentCta: []*table.LSInsertAttachmentCta{
+			{
+				CtaId:          1,
+				AttachmentFbid: "778899",
+				ThreadKey:      threadID,
+				MessageId:      "mid.$poll-create-1",
+				Type_:          "xma_poll_details",
+			},
+		},
+		LSInsertXmaAttachment: []*table.LSInsertXmaAttachment{
+			{
+				ThreadKey:                threadID,
+				MessageId:                "mid.$poll-create-1",
+				AttachmentFbid:           "778899",
+				ListItemsDescriptionText: "Review session time?",
+				ListItemId1:              101,
+				ListItemTitleText1:       "1:30 PM",
+				ListItemId2:              102,
+				ListItemTitleText2:       "3:00 PM",
+			},
+		},
+	}
+
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(createTbl, false)
+	msgs := mgr.messages[threadID]
+	var createdText, linkTitle string
+	if len(msgs) == 1 {
+		createdText = msgs[0].Text
+		linkTitle = msgs[0].LinkTitle
+	}
+	mgr.mu.Unlock()
+
+	wantCreated := "[Poll] Review session time?\n• 1:30 PM\n• 3:00 PM"
+	if createdText != wantCreated || linkTitle != "" {
+		t.Fatalf("unexpected initial poll message: text=%q want=%q linkTitle=%q", createdText, wantCreated, linkTitle)
+	}
+
+	snapTbl := &table.LSTable{
+		LSHandlePlaceholderPollData: []*table.LSHandlePlaceholderPollData{
+			{PollID: pollID},
+		},
+		LSAddPollOption: []*table.LSAddPollOption{
+			{OptionID: 101, PollID: pollID, OptionText: "1:30 PM", SortKeyCreationTimestamp: 1},
+			{OptionID: 102, PollID: pollID, OptionText: "3:00 PM", SortKeyCreationTimestamp: 2},
+		},
+		LSAddPollVote: []*table.LSAddPollVote{
+			{OptionID: 101, PollID: pollID, ContactID: 11, TimestampMS: 1700000002000},
+			{OptionID: 101, PollID: pollID, ContactID: 12, TimestampMS: 1700000003000},
+		},
+	}
+
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(snapTbl, false)
+	updatedMsgs := mgr.messages[threadID]
+	var updatedText string
+	var updatedKind string
+	var updatedPollID int64
+	var updatedOptCount int
+	var updatedVotes0 int
+	if len(updatedMsgs) == 1 {
+		updatedText = updatedMsgs[0].Text
+		updatedKind = updatedMsgs[0].Kind
+		updatedPollID = updatedMsgs[0].PollID
+		updatedOptCount = len(updatedMsgs[0].PollOptions)
+		if updatedOptCount > 0 {
+			updatedVotes0 = updatedMsgs[0].PollOptions[0].Votes
+		}
+	}
+	mgr.mu.Unlock()
+
+	wantUpdated := "[Poll] Review session time?\n• 1:30 PM (2)\n• 3:00 PM"
+	if updatedText != wantUpdated || updatedKind != "poll" || updatedPollID != pollID || updatedOptCount != 2 || updatedVotes0 != 2 {
+		t.Fatalf("unexpected poll snapshot message: text=%q want=%q kind=%q pollID=%d opts=%d votes0=%d", updatedText, wantUpdated, updatedKind, updatedPollID, updatedOptCount, updatedVotes0)
+	}
+}
+
+func TestLightspeedPollApplyAdminMessageCTAV2(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	const threadID int64 = 8228379180616699
+
+	// Case 1: paired with LSInsertMessage (like live log when View poll CTA arrives together).
+	pairedTbl := &table.LSTable{
+		LSInsertMessage: []*table.LSInsertMessage{
+			{
+				ThreadKey:   threadID,
+				TimestampMs: 1796711283556,
+				MessageId:   "mid.$poll-paired",
+				SenderId:    55,
+				Text:        "",
+			},
+		},
+		LSApplyAdminMessageCTAV2: []*table.LSApplyAdminMessageCTAV2{
+			{
+				ThreadKey:   threadID,
+				TimestampMS: 1796711283556,
+				MessageID:   "mid.$poll-paired",
+				Title:       "View poll",
+				Type:        "admin_msg_poll_details",
+				PollID:      1681318373692305,
+				Question:    "Ôn thi BCHD ngày 9/12",
+			},
+		},
+	}
+
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(pairedTbl, false)
+	// Case 2: standalone CTA without LSInsertMessage.
+	standaloneTbl := &table.LSTable{
+		LSApplyAdminMessageCTAV2: []*table.LSApplyAdminMessageCTAV2{
+			{
+				ThreadKey:   threadID,
+				TimestampMS: 1796711290000,
+				MessageID:   "mid.$poll-standalone",
+				Title:       "View poll",
+				Type:        "admin_msg_poll_details",
+				PollID:      1681318373699999,
+				Question:    "Chọn lịch học bù",
+			},
+		},
+	}
+	mgr.ingestTableLocked(standaloneTbl, false)
+	msgs := mgr.messages[threadID]
+	mgr.mu.Unlock()
+
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 poll messages from admin CTAs, got %d (%+v)", len(msgs), msgs)
+	}
+	if msgs[0].Text != "[Poll] Ôn thi BCHD ngày 9/12" {
+		t.Fatalf("unexpected paired admin poll text: %q", msgs[0].Text)
+	}
+	if msgs[1].Text != "[Poll] Chọn lịch học bù" {
+		t.Fatalf("unexpected standalone admin poll text: %q", msgs[1].Text)
+	}
+}
+
+func TestE2EEPollCreationMessageIncludesOptions(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	pollEvt := &events.FBMessage{
+		Message: &waConsumerApplication.ConsumerApplication{
+			Payload: &waConsumerApplication.ConsumerApplication_Payload{
+				Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
+					Content: &waConsumerApplication.ConsumerApplication_Content{
+						Content: &waConsumerApplication.ConsumerApplication_Content_PollCreationMessage{
+							PollCreationMessage: &waConsumerApplication.ConsumerApplication_PollCreationMessage{
+								Name: proto.String("Lunch spot?"),
+								Options: []*waConsumerApplication.ConsumerApplication_Option{
+									{OptionName: proto.String("Pho")},
+									{OptionName: proto.String("Bun cha")},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	res := mgr.extractWAContent(t.Context(), nil, nil, pollEvt, nil, "m-e2ee-poll-1")
+	want := "[Poll] Lunch spot?\n• Pho\n• Bun cha"
+	if res.text != want {
+		t.Fatalf("expected E2EE poll text %q, got %q", want, res.text)
+	}
+}
+
+func TestPollFetchDeferredUntilConnected(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	const threadID int64 = 8228379180616699
+	const pollID int64 = 1681318373692305
+
+	tbl := &table.LSTable{
+		LSApplyAdminMessageCTAV2: []*table.LSApplyAdminMessageCTAV2{
+			{
+				ThreadKey:   threadID,
+				TimestampMS: 1796711283556,
+				MessageID:   "mid.$poll-deferred",
+				Title:       "View poll",
+				Type:        "admin_msg_poll_details",
+				PollID:      pollID,
+				Question:    "Ôn thi BCHD",
+			},
+		},
+	}
+
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(tbl, true)
+	triedWhileDisconnected := mgr.pollFetchTried[pollID]
+	ps := mgr.polls[pollID]
+	mgr.mu.Unlock()
+
+	if triedWhileDisconnected {
+		t.Fatalf("expected pollFetchTried[%d] to remain false while disconnected", pollID)
+	}
+	if ps == nil || ps.Complete {
+		t.Fatalf("expected incomplete pollState tracked for retry, got %+v", ps)
+	}
+}
+
+func TestPollAdminUpdateMarkedSystem(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	const threadID int64 = 8228379180616699
+
+	tbl := &table.LSTable{
+		LSInsertMessage: []*table.LSInsertMessage{
+			{
+				ThreadKey:   threadID,
+				TimestampMs: 1796711283556,
+				MessageId:   "mid.$poll-vote-admin",
+				SenderId:    55,
+				Text:        `Chi voted for "15h-16r" in the poll.`,
+			},
+		},
+	}
+
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(tbl, false)
+	msgs := mgr.messages[threadID]
+	mgr.mu.Unlock()
+
+	if len(msgs) != 1 || msgs[0].Kind != "system" {
+		t.Fatalf("expected poll vote admin message to have kind=\"system\", got %+v", msgs)
+	}
+}
+
+func TestLSEditMessageAndSearchContacts(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.userID = 1
+	mgr.contacts[100] = "Nguyen Minh"
+	mgr.contacts[200] = "Tran Anh"
+	mgr.threads[100] = &Thread{ID: 100, Name: "Nguyen Minh", ThreadType: int64(table.ONE_TO_ONE)}
+	mgr.upsertMessageLocked(&Message{
+		ID:          "mid.$edit-1",
+		ThreadID:    100,
+		SenderID:    1,
+		Text:        "original text",
+		TimestampMs: 1700000000000,
+		IsSelf:      true,
+	}, false)
+	mgr.ingestTableLocked(&table.LSTable{
+		LSEditMessage: []*table.LSEditMessage{
+			{MessageID: "mid.$edit-1", Text: "updated text", EditCount: 1},
+		},
+	}, false)
+	gotText := mgr.messages[100][0].Text
+	mgr.mu.Unlock()
+
+	if gotText != "updated text" {
+		t.Fatalf("expected LSEditMessage to update text to %q, got %q", "updated text", gotText)
+	}
+	res, err := mgr.SearchContacts(t.Context(), "minh")
+	if err != nil {
+		t.Fatalf("SearchContacts failed: %v", err)
+	}
+	if len(res) != 1 || res[0].ID != 100 || res[0].Name != "Nguyen Minh" {
+		t.Fatalf("unexpected SearchContacts result: %+v", res)
+	}
+}
+
+func TestMetaAIThreadAndMarkdownClean(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.mu.Unlock()
+
+	msgs, _, err := mgr.Messages(t.Context(), MetaAIMessengerID)
+	if err != nil {
+		t.Fatalf("expected Meta AI thread to open cleanly, got err=%v", err)
+	}
+	if len(msgs) != 0 {
+		t.Fatalf("expected 0 initial messages, got %d", len(msgs))
+	}
+
+	rawMD := "### Summary\n**Key point**\n- First item\n* Second item"
+	wantClean := "Summary\nKey point\n• First item\n• Second item"
+	mgr.mu.Lock()
+	mgr.ingestTableLocked(&table.LSTable{
+		LSInsertMessage: []*table.LSInsertMessage{
+			{
+				ThreadKey:   MetaAIMessengerID,
+				TimestampMs: 1700000005000,
+				MessageId:   "mid.$ai-1",
+				SenderId:    MetaAIMessengerID,
+				Text:        rawMD,
+			},
+			{
+				ThreadKey:   MetaAIMessengerID,
+				TimestampMs: 1700000006000,
+				MessageId:   "mid.$ai-2",
+				SenderId:    MetaAIMessengerID,
+				Text:        "",
+			},
+		},
+		LSInsertXmaAttachment: []*table.LSInsertXmaAttachment{
+			{
+				ThreadKey:          MetaAIMessengerID,
+				MessageId:          "mid.$ai-2",
+				PreviewUrlLarge:    "https://example.com/generated.jpg",
+				PreviewUrlMimeType: "image/jpeg",
+				BodyText:           "**Generated cat**",
+				Cta1Title:          "Make it watercolor",
+				Cta2Title:          "Add sunglasses",
+			},
+		},
+	}, false)
+	got := mgr.messages[MetaAIMessengerID][0].Text
+	gotImgMsg := mgr.messages[MetaAIMessengerID][1]
+	mgr.mu.Unlock()
+	if got != wantClean {
+		t.Fatalf("expected cleaned Meta AI markdown %q, got %q", wantClean, got)
+	}
+	if gotImgMsg.Text != "Generated cat" || len(gotImgMsg.Suggestions) != 2 || gotImgMsg.Suggestions[0] != "Make it watercolor" {
+		t.Fatalf("expected Meta AI XMA body + suggestions, got %+v", gotImgMsg)
+	}
+
+	contacts, err := mgr.SearchContacts(t.Context(), "meta")
+	if err != nil {
+		t.Fatalf("SearchContacts(meta) failed: %v", err)
+	}
+	if len(contacts) == 0 || contacts[0].ID != MetaAIMessengerID {
+		t.Fatalf("expected Meta AI in search contacts, got %+v", contacts)
+	}
+}
+
+func TestE2EEEditMessageAndCachedUpdate(t *testing.T) {
+	mgr := NewManager(store.New(t.TempDir()), zerolog.Nop(), nil)
+	mgr.mu.Lock()
+	mgr.loggedIn = true
+	mgr.userID = 1
+	mgr.threads[200] = &Thread{ID: 200, Name: "E2EE Chat", ThreadType: int64(table.ENCRYPTED_OVER_WA_ONE_TO_ONE)}
+	mgr.upsertMessageLocked(&Message{
+		ID:          "wa-msg-1",
+		ThreadID:    200,
+		SenderID:    1,
+		Text:        "draft before edit",
+		TimestampMs: 1700000010000,
+		IsSelf:      true,
+	}, false)
+	mgr.mu.Unlock()
+
+	mgr.ingestWAMessage(&events.FBMessage{
+		Info: waTypes.MessageInfo{
+			MessageSource: waTypes.MessageSource{
+				Chat:     waTypes.JID{User: "200", Server: waTypes.MessengerServer},
+				Sender:   waTypes.JID{User: "1", Server: waTypes.MessengerServer},
+				IsFromMe: true,
+			},
+			ID:        "edit-evt-1",
+			Timestamp: time.UnixMilli(1700000015000),
+		},
+		Message: &waConsumerApplication.ConsumerApplication{
+			Payload: &waConsumerApplication.ConsumerApplication_Payload{
+				Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
+					Content: &waConsumerApplication.ConsumerApplication_Content{
+						Content: &waConsumerApplication.ConsumerApplication_Content_EditMessage{
+							EditMessage: &waConsumerApplication.ConsumerApplication_EditMessage{
+								Key: &waCommon.MessageKey{
+									ID: proto.String("wa-msg-1"),
+								},
+								Message: &waCommon.MessageText{
+									Text: proto.String("edited on laptop"),
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	})
+
+	mgr.mu.Lock()
+	gotLive := mgr.messages[200][0].Text
+	gotSnippet := mgr.threads[200].Snippet
+	// Cached message re-synced with edited text should update, except unsent/placeholder guards.
+	mgr.upsertMessageLocked(&Message{
+		ID:          "wa-msg-1",
+		ThreadID:    200,
+		SenderID:    1,
+		Text:        "edited on laptop v2",
+		TimestampMs: 1700000010000,
+		IsSelf:      true,
+	}, false)
+	gotResync := mgr.messages[200][0].Text
+	mgr.upsertMessageLocked(&Message{
+		ID:          "wa-msg-1",
+		ThreadID:    200,
+		SenderID:    1,
+		Text:        "[E2EE image]",
+		TimestampMs: 1700000010000,
+		IsSelf:      true,
+	}, false)
+	gotPlaceholderGuard := mgr.messages[200][0].Text
+	mgr.mu.Unlock()
+
+	if gotLive != "edited on laptop" {
+		t.Fatalf("expected live E2EE edit to update text to %q, got %q", "edited on laptop", gotLive)
+	}
+	if gotSnippet != "edited on laptop" {
+		t.Fatalf("expected thread snippet updated to %q, got %q", "edited on laptop", gotSnippet)
+	}
+	if gotResync != "edited on laptop v2" {
+		t.Fatalf("expected cached re-sync to update text to %q, got %q", "edited on laptop v2", gotResync)
+	}
+	if gotPlaceholderGuard != "edited on laptop v2" {
+		t.Fatalf("expected placeholder not to overwrite edited text, got %q", gotPlaceholderGuard)
+	}
+}

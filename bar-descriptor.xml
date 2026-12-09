@@ -3,7 +3,7 @@
     <!-- Do NOT change <id> or Hub invoke target IDs; changing them creates permanent ghost Hub accounts on BB10. -->
     <id>com.NhatLee.MessengerX</id>
     <name>MessengerX</name>
-    <versionNumber>0.1.1</versionNumber>
+    <versionNumber>0.1.2</versionNumber>
     <buildId>1</buildId>
     <description>Native BlackBerry 10 Messenger client powered by Go messagix daemon.</description>
     <author>MessengerX</author>
@@ -116,6 +116,11 @@
         <filter>
             <action>com.NhatLee.MessengerX.service.START</action>
             <mime-type>*</mime-type>
+            <property var="uris" value="data://local"/>
+        </filter>
+        <filter>
+            <action>bb.action.system.STARTED</action>
+            <mime-type>application/vnd.blackberry.system.event.STARTED</mime-type>
             <property var="uris" value="data://local"/>
         </filter>
     </invoke-target>

@@ -216,6 +216,7 @@ Container {
 
     ListView {
         id: emojiGrid
+        scrollRole: picker.visible ? ScrollRole.Main : ScrollRole.None
         horizontalAlignment: HorizontalAlignment.Fill
         layoutProperties: StackLayoutProperties {
             spaceQuota: 1

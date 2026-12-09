@@ -6,6 +6,8 @@ Sheet {
     property bool showSearch: false
     property bool showMedia: false
     property string mediaTab: "photos"
+    property int sharedCount: 0
+    property int searchCount: 0
 
     signal unlockPinRequested()
     signal openImageRequested(string url)
@@ -17,6 +19,7 @@ Sheet {
         for (var i = 0; i < items.length; ++i) {
             sharedModel.append(items[i]);
         }
+        threadInfoSheet.sharedCount = items.length;
     }
 
     function runSearch(query) {
@@ -25,6 +28,7 @@ Sheet {
         for (var i = 0; i < items.length; ++i) {
             searchModel.append(items[i]);
         }
+        threadInfoSheet.searchCount = items.length;
     }
 
     onClosed: {
@@ -427,7 +431,7 @@ Sheet {
                     }
 
                     Label {
-                        visible: chatSearchField.text.trim().length > 0 && searchModel.size() == 0
+                        visible: chatSearchField.text.trim().length > 0 && threadInfoSheet.searchCount == 0
                         topMargin: ui.du(1.0)
                         text: backend.i18n.noSearchResults
                         textStyle {
@@ -439,7 +443,8 @@ Sheet {
                     ListView {
                         id: searchResultsList
                         property variant emojiStyle: threadInfoSheet.emojiStyle
-                        visible: searchModel.size() > 0
+                        visible: threadInfoSheet.searchCount > 0
+                        horizontalAlignment: HorizontalAlignment.Fill
                         topMargin: ui.du(0.8)
                         preferredHeight: ui.du(36)
                         dataModel: ArrayDataModel {
@@ -540,7 +545,7 @@ Sheet {
                     }
 
                     Label {
-                        visible: sharedModel.size() == 0
+                        visible: threadInfoSheet.sharedCount == 0
                         topMargin: ui.du(1.2)
                         horizontalAlignment: HorizontalAlignment.Center
                         text: backend.i18n.noSharedItems
@@ -552,7 +557,8 @@ Sheet {
 
                     ListView {
                         id: sharedList
-                        visible: sharedModel.size() > 0
+                        visible: threadInfoSheet.sharedCount > 0
+                        horizontalAlignment: HorizontalAlignment.Fill
                         topMargin: ui.du(0.8)
                         preferredHeight: ui.du(38)
                         dataModel: ArrayDataModel {

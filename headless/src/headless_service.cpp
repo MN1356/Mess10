@@ -390,8 +390,11 @@ void HeadlessService::onEventsFinished()
             const QVariantMap th = ev.value("thread").toMap();
             const QString tid = QString::number(th.value("id").toLongLong());
             const QString tname = th.value("name").toString().trimmed();
-            if (!tid.isEmpty() && !tname.isEmpty()) {
+            if (!tid.isEmpty() && !HubIntegration::isPlaceholderTitle(tname)) {
                 m_threadNames.insert(tid, tname);
+                if (m_hub) {
+                    m_hub->updateThreadTitle(tid, tname);
+                }
             }
         } else if (type == "message" && ev.contains("message")) {
             if (!wasPrimed) {
@@ -444,8 +447,14 @@ void HeadlessService::postMessageNotification(const QString &threadId, const QVa
         return;
     }
 
-    const QString sender = msg.value("sender_name").toString().trimmed();
+    QString sender = msg.value("sender_name").toString().trimmed();
     QString title = m_threadNames.value(threadId).trimmed();
+    if (HubIntegration::isPlaceholderTitle(sender)) {
+        sender.clear();
+    }
+    if (HubIntegration::isPlaceholderTitle(title)) {
+        title.clear();
+    }
     if (title.isEmpty()) {
         title = sender.isEmpty() ? QString("MessengerX") : sender;
     } else if (!sender.isEmpty() && sender != title) {

@@ -150,6 +150,7 @@ type LSTable struct {
 	LSHandlePlaceholderPollData                      []*LSHandlePlaceholderPollData                      `json:",omitempty"`
 	LSUpdatePollAdminMessageSummary                  []*LSUpdatePollAdminMessageSummary                  `json:",omitempty"`
 	LSVerifyPollExists                               []*LSVerifyPollExists                               `json:",omitempty"`
+	LSApplyAdminMessageCTAV2                         []*LSApplyAdminMessageCTAV2                         `json:",omitempty"`
 	LSUpdateThreadMuteSetting                        []*LSUpdateThreadMuteSetting                        `json:",omitempty"`
 	LSInsertAttachment                               []*LSInsertAttachment                               `json:",omitempty"`
 	LSUpdateExtraAttachmentColumns                   []*LSUpdateExtraAttachmentColumns                   `json:",omitempty"`
@@ -327,6 +328,7 @@ var SPTable = map[string]string{
 	"addPollForThread":                               "LSAddPollForThread",
 	"updatePollAdminMessageSummary":                  "LSUpdatePollAdminMessageSummary",
 	"verifyPollExists":                               "LSVerifyPollExists",
+	"applyAdminMessageCTAV2":                         "LSApplyAdminMessageCTAV2",
 	"deleteReaction":                                 "LSDeleteReaction",
 	"updateThreadMuteSetting":                        "LSUpdateThreadMuteSetting",
 	"insertAttachment":                               "LSInsertAttachment",

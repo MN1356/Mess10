@@ -27,12 +27,14 @@ public:
                       qint64 timestampMs);
     void removeThreadItem(const QString &threadId);
     void clearAllItems();
+    void updateThreadTitle(const QString &threadId, const QString &title);
 
     static const char *ACTION_OPEN;
     static const char *ACTION_MARK_READ;
     static const char *ACTION_MARK_UNREAD;
     static const char *ACTION_DELETE;
 
+    static bool isPlaceholderTitle(const QString &title);
     static QString publicAssetPath();
 
 private:

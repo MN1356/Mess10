@@ -388,6 +388,18 @@ type LSVerifyPollExists struct {
 	Unrecognized map[int]any `json:",omitempty"`
 }
 
+type LSApplyAdminMessageCTAV2 struct {
+	ThreadKey   int64  `index:"0" json:",omitempty"`
+	TimestampMS int64  `index:"1" json:",omitempty"`
+	MessageID   string `index:"2" json:",omitempty"`
+	Title       string `index:"3" json:",omitempty"`
+	Type        string `index:"4" json:",omitempty"`
+	PollID      int64  `index:"11" json:",omitempty"`
+	Question    string `index:"12" json:",omitempty"`
+
+	Unrecognized map[int]any `json:",omitempty"`
+}
+
 type LSInsertBlobAttachment struct {
 	Filename                                   string         `index:"0" json:",omitempty"`
 	Filesize                                   int64          `index:"1" json:",omitempty"`

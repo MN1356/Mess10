@@ -31,6 +31,7 @@ func main() {
 	logs := logbuf.New(120)
 	mw := zerolog.MultiLevelWriter(os.Stderr, logs)
 	logger := zerolog.New(mw).With().Timestamp().Logger().Level(zerolog.InfoLevel)
+	installBB10DNSFallback(logger)
 	apiToken, err := loadOrCreateAPIToken(*dataDir)
 	if err != nil {
 		logger.Fatal().Err(err).Msg("Failed to initialize local API auth token")

@@ -34,6 +34,8 @@ Sheet {
             background: Color.create(backend.pageBg)
 
             ScrollView {
+                scrollRole: ScrollRole.Main
+                scrollViewProperties.scrollMode: ScrollMode.Vertical
                 horizontalAlignment: HorizontalAlignment.Fill
                 verticalAlignment: VerticalAlignment.Fill
 

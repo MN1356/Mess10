@@ -15,21 +15,21 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-static const char *HUB_ICON_FILE        = "ic_hub.png";
-static const char *HUB_ICON_UNREAD_FILE = "ic_hub_unread.png";
-static const char *HUB_ICON_IN_UNREAD   = "ic_hub_in_unread.png";
-static const char *HUB_ICON_IN_READ     = "ic_hub_in_read.png";
-static const char *HUB_ICON_OUT_SENT    = "ic_hub_out_sent.png";
-static const char *HUB_ICON_OPEN        = "ic_hub_open.png";
-static const char *HUB_ICON_MARK_READ   = "ic_hub_mark_read.png";
-static const char *HUB_ICON_MARK_UNREAD = "ic_hub_mark_unread.png";
+static const char *HUB_ICON_FILE        = "ic_hub_bw.png";
+static const char *HUB_ICON_UNREAD_FILE = "ic_hub_unread_bw.png";
+static const char *HUB_ICON_IN_UNREAD   = "ic_hub_in_unread_logo.png";
+static const char *HUB_ICON_IN_READ     = "ic_hub_out_sent_bw.png";
+static const char *HUB_ICON_OUT_SENT    = "ic_hub_out_sent_bw.png";
+static const char *HUB_ICON_OPEN        = "ic_hub_open_bw.png";
+static const char *HUB_ICON_MARK_READ   = "ic_hub_mark_read_bw.png";
+static const char *HUB_ICON_MARK_UNREAD = "ic_hub_mark_unread_bw.png";
 
 // Do NOT change HUB_SERVICE_URL or HUB_INVOKE_TARGET: changing UDS IDs leaves ghost Hub accounts on BB10.
 static const char *HUB_SERVICE_URL   = "com.NhatLee.MessengerX.hub";
 static const char *HUB_INVOKE_TARGET = "com.NhatLee.MessengerX";
 static const char *HUB_MIME_TYPE     = "application/vnd.messengerx.hub.chat";
 static const long long HUB_CATEGORY_ID = 1;
-static const int HUB_SCHEMA_VERSION  = 5;
+static const int HUB_SCHEMA_VERSION  = 10;
 
 static const unsigned int HUB_CONTEXT_STATE_READ   = 0x01;
 static const unsigned int HUB_CONTEXT_STATE_UNREAD = 0x02;
@@ -53,6 +53,39 @@ static QString appIdFromHomePath()
 QString HubIntegration::publicAssetPath()
 {
     return QString("/apps/%1/public/res_hub/").arg(appIdFromHomePath());
+}
+
+static bool isDigitsOnly(const QString &s)
+{
+    if (s.length() < 5) {
+        return false;
+    }
+    for (int i = 0; i < s.length(); ++i) {
+        const ushort uc = s.at(i).unicode();
+        if (uc < '0' || uc > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool HubIntegration::isPlaceholderTitle(const QString &title)
+{
+    const QString t = title.trimmed();
+    if (t.isEmpty() || t == QLatin1String("MessengerX")) {
+        return true;
+    }
+    if (isDigitsOnly(t)) {
+        return true;
+    }
+    static const char *const kPrefixes[] = {"User ", "Chat ", "Thread ", "ID: "};
+    for (unsigned i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); ++i) {
+        const int plen = static_cast<int>(std::strlen(kPrefixes[i]));
+        if (t.startsWith(QLatin1String(kPrefixes[i])) && isDigitsOnly(t.mid(plen).trimmed())) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static int registerItemAction(void *udsHandle,
@@ -203,6 +236,7 @@ bool HubIntegration::init()
     uds_account_data_set_name(account, "MessengerX");
     uds_account_data_set_description(account, "Facebook Messenger");
     uds_account_data_set_icon(account, HUB_ICON_FILE);
+    uds_account_data_set_locked_icon(account, HUB_ICON_FILE);
     uds_account_data_set_target_name(account, HUB_INVOKE_TARGET);
     uds_account_data_set_supports_compose(account, false);
     uds_account_data_set_type(account, UDS_ACCOUNT_TYPE_IM);
@@ -240,6 +274,18 @@ bool HubIntegration::init()
                        "application", HUB_MIME_TYPE, HUB_ICON_MARK_UNREAD, "Mark Unread",
                        HUB_CONTEXT_STATE_READ, UDS_PLACEMENT_DEFAULT);
 
+    if (!rebuiltFresh) {
+        settings.beginGroup("hubItems");
+        const QStringList ids = settings.childGroups();
+        settings.endGroup();
+        for (int i = 0; i < ids.size(); ++i) {
+            const QString tid = ids.at(i);
+            if (ensureState(tid)) {
+                submitInboxItem(tid, m_items[tid], false, false);
+            }
+        }
+    }
+
     qDebug() << "[Hub] registered UDS account" << ACCOUNT_ID << "assets=" << assetPath;
     return true;
 }
@@ -253,7 +299,9 @@ void HubIntegration::setAccountUnread(bool unread)
     uds_account_data_set_id(account, ACCOUNT_ID);
     uds_account_data_set_name(account, "MessengerX");
     uds_account_data_set_description(account, "Facebook Messenger");
-    uds_account_data_set_icon(account, unread ? HUB_ICON_UNREAD_FILE : HUB_ICON_FILE);
+    const char *accIcon = unread ? HUB_ICON_UNREAD_FILE : HUB_ICON_FILE;
+    uds_account_data_set_icon(account, accIcon);
+    uds_account_data_set_locked_icon(account, accIcon);
     uds_account_data_set_target_name(account, HUB_INVOKE_TARGET);
     uds_account_data_set_supports_compose(account, false);
     uds_account_data_set_type(account, UDS_ACCOUNT_TYPE_IM);
@@ -385,7 +433,12 @@ bool HubIntegration::upsertThreadItem(const QString &threadId,
     }
     ensureState(threadId);
     ThreadItemState st = m_items.value(threadId);
-    st.title = title;
+    QString cleanTitle = title.trimmed();
+    if (isPlaceholderTitle(cleanTitle)) {
+        const QString existingTitle = st.title.trimmed();
+        cleanTitle = isPlaceholderTitle(existingTitle) ? QString("MessengerX") : existingTitle;
+    }
+    st.title = cleanTitle;
     st.preview = preview;
     st.timestampMs = (timestampMs > 0) ? timestampMs : QDateTime::currentMSecsSinceEpoch();
     st.outState = -1;
@@ -398,6 +451,32 @@ bool HubIntegration::upsertThreadItem(const QString &threadId,
     m_items[threadId] = st;
     saveState(threadId);
     return true;
+}
+
+void HubIntegration::updateThreadTitle(const QString &threadId, const QString &title)
+{
+    const QString clean = title.trimmed();
+    if (threadId.isEmpty() || isPlaceholderTitle(clean) || !init() || !ensureState(threadId)) {
+        return;
+    }
+    const QString cur = m_items[threadId].title.trimmed();
+    bool needsFix = isPlaceholderTitle(cur);
+    if (!needsFix) {
+        const int inPos = cur.indexOf(QLatin1String(" in "));
+        if (inPos > 0) {
+            if (isPlaceholderTitle(cur.left(inPos))) {
+                needsFix = true;
+            }
+        } else if (cur != clean) {
+            needsFix = true;
+        }
+    }
+    if (!needsFix || cur == clean) {
+        return;
+    }
+    m_items[threadId].title = clean;
+    saveState(threadId);
+    publishState(threadId, false, false);
 }
 
 void HubIntegration::markThreadRead(const QString &threadId)

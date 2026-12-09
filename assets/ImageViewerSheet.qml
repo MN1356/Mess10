@@ -23,10 +23,10 @@ Sheet {
                 }
             }
             acceptAction: ActionItem {
-                title: backend.i18n.open
+                title: backend.i18n.download
                 enabled: imageViewerSheet.imageUrl.length > 0
                 onTriggered: {
-                    backend.openFile(imageViewerSheet.imageUrl, "image.jpg", "image/jpeg");
+                    backend.saveImage(imageViewerSheet.imageUrl);
                 }
             }
         }

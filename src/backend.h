@@ -82,6 +82,11 @@ class Backend : public QObject
     Q_PROPERTY(bool hasLocalVideo READ hasLocalVideo NOTIFY localVideoChanged)
     Q_PROPERTY(bool lightMode READ lightMode WRITE setLightMode NOTIFY themeChanged)
     Q_PROPERTY(bool compactMode READ compactMode WRITE setCompactMode NOTIFY compactModeChanged)
+    Q_PROPERTY(int fontSizeLevel READ fontSizeLevel WRITE setFontSizeLevel NOTIFY fontSizeLevelChanged)
+    Q_PROPERTY(double chatFontPt READ chatFontPt NOTIFY fontSizeLevelChanged)
+    Q_PROPERTY(bool showArchived READ showArchived WRITE setShowArchived NOTIFY archivedChanged)
+    Q_PROPERTY(int archivedCount READ archivedCount NOTIFY archivedChanged)
+    Q_PROPERTY(bb::cascades::DataModel *contactsModel READ contactsModel CONSTANT)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
     Q_PROPERTY(QVariantMap i18n READ i18n NOTIFY languageChanged)
     Q_PROPERTY(QString pageBg READ pageBg NOTIFY themeChanged)
@@ -177,6 +182,11 @@ public:
     bool hasLocalVideo() const;
     bool lightMode() const;
     bool compactMode() const;
+    int fontSizeLevel() const;
+    double chatFontPt() const;
+    bool showArchived() const;
+    int archivedCount() const;
+    bb::cascades::DataModel *contactsModel() const;
     QString language() const;
     QVariantMap i18n() const;
     QString pageBg() const;
@@ -241,6 +251,20 @@ public:
     Q_INVOKABLE void unsendMessage(const QString &msgId);
     Q_INVOKABLE void notifyTyping(bool hasText);
     Q_INVOKABLE void reactMessage(const QString &messageId, const QString &emoji);
+    Q_INVOKABLE void editMessage(const QString &messageId, const QString &text);
+    Q_INVOKABLE void forwardMessage(const QString &messageId, const QString &targetThreadId);
+    Q_INVOKABLE void bulkForwardMessages(const QStringList &messageIds, const QString &targetThreadId);
+    Q_INVOKABLE void bulkUnsendMessages(const QStringList &messageIds);
+    Q_INVOKABLE QVariantList allThreadsList() const;
+    Q_INVOKABLE void searchContacts(const QString &query = QString());
+    Q_INVOKABLE void openMetaAI();
+    Q_INVOKABLE void toggleArchiveThread(const QString &threadId);
+    Q_INVOKABLE void bulkArchiveThreads(const QStringList &threadIds, bool archive);
+    Q_INVOKABLE void bulkMarkReadThreads(const QStringList &threadIds);
+    Q_INVOKABLE void setShowArchived(bool on);
+    Q_INVOKABLE void setFontSizeLevel(int level);
+    Q_INVOKABLE void votePoll(const QString &pollId, const QVariantList &selectedOptionIds);
+    Q_INVOKABLE void expandSystemRun(const QString &runKey);
     Q_INVOKABLE void startCall(const QString &callType = QString("voice"));
     Q_INVOKABLE void acceptCall();
     Q_INVOKABLE void hangupCall();
@@ -257,6 +281,7 @@ public:
     Q_INVOKABLE void setLanguage(const QString &lang);
     Q_INVOKABLE void openUrl(const QString &url);
     Q_INVOKABLE void openFile(const QString &path, const QString &fileName, const QString &mimeType);
+    Q_INVOKABLE void saveImage(const QString &path);
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE void clearPendingShare();
     Q_INVOKABLE void sendPendingShareToActiveThread();
@@ -286,6 +311,8 @@ Q_SIGNALS:
     void localVideoChanged();
     void themeChanged();
     void compactModeChanged();
+    void fontSizeLevelChanged();
+    void archivedChanged();
     void languageChanged();
     void replyChanged();
     void shareChanged();
@@ -310,6 +337,10 @@ private Q_SLOTS:
     void onSendFinished();
     void onSendMediaFinished();
     void onReactFinished();
+    void onEditFinished();
+    void onForwardFinished();
+    void onContactsFinished();
+    void onVotePollFinished();
     void onUnsendFinished();
     void onTypingTimeout();
     void onPeerTypingTimeout();
@@ -323,6 +354,7 @@ private Q_SLOTS:
     void onDaemonOutput();
     void onDaemonError(QProcess::ProcessError err);
     void onDaemonFinished(int exitCode, QProcess::ExitStatus exitStatus);
+    void onHeadlessInvokeFinished();
     void onAppFullscreen();
     void onAppBackgrounded();
     void onInvoked(const bb::system::InvokeRequest &req);
@@ -399,6 +431,8 @@ private:
     bool m_typingActive;
     bool m_lightMode;
     bool m_compactMode;
+    int m_fontSizeLevel;
+    bool m_showArchived;
     QString m_darkPageBg;
     QString m_language;
     QVariantMap m_i18n;
@@ -490,9 +524,12 @@ private:
 
     bb::cascades::ArrayDataModel *m_threadsModel;
     bb::cascades::ArrayDataModel *m_messagesModel;
+    bb::cascades::ArrayDataModel *m_contactsModel;
     QList<QVariantMap> m_rawMessages;
     QSet<QString> m_messageIds;
+    QSet<QString> m_expandedSystemRuns;
     QSet<QString> m_mutedThreads;
+    QSet<QString> m_archivedThreads;
 };
 
 #endif

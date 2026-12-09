@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -224,6 +225,60 @@ func (f *fakeService) React(_ context.Context, threadID int64, messageID, emoji 
 		}
 	}
 	return client.ErrBadInput
+}
+
+func (f *fakeService) VotePoll(_ context.Context, threadID, pollID int64, _ []int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.status.LoggedIn {
+		return client.ErrNotLoggedIn
+	}
+	if pollID <= 0 {
+		return client.ErrBadInput
+	}
+	if _, ok := f.messages[threadID]; !ok {
+		return client.ErrThreadNotFound
+	}
+	return nil
+}
+
+func (f *fakeService) EditMessage(_ context.Context, threadID int64, messageID, newText string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.status.LoggedIn {
+		return client.ErrNotLoggedIn
+	}
+	if messageID == "" || strings.TrimSpace(newText) == "" {
+		return client.ErrBadInput
+	}
+	if _, ok := f.messages[threadID]; !ok {
+		return client.ErrThreadNotFound
+	}
+	return nil
+}
+
+func (f *fakeService) ForwardMessage(_ context.Context, fromThreadID int64, messageID string, toThreadID int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.status.LoggedIn {
+		return client.ErrNotLoggedIn
+	}
+	if messageID == "" || toThreadID <= 0 {
+		return client.ErrBadInput
+	}
+	if _, ok := f.messages[fromThreadID]; !ok {
+		return client.ErrThreadNotFound
+	}
+	return nil
+}
+
+func (f *fakeService) SearchContacts(_ context.Context, query string) ([]client.ContactView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.status.LoggedIn {
+		return nil, client.ErrNotLoggedIn
+	}
+	return []client.ContactView{{ID: 77, Name: "Alice " + strings.TrimSpace(query)}}, nil
 }
 
 func (f *fakeService) Unsend(_ context.Context, threadID int64, messageID string) error {
@@ -455,6 +510,14 @@ func TestAPIFlowAndLongPoll(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on react, got %d", res.StatusCode)
 	}
+	res, err = http.Post(srv.URL+"/threads/42/poll/vote", "application/json", bytes.NewBufferString(`{"poll_id":"778899","selected_options":["101","102"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on poll vote, got %d", res.StatusCode)
+	}
 	res, err = http.Post(srv.URL+"/threads/42/typing", "application/json", bytes.NewBufferString(`{"typing":true}`))
 	if err != nil {
 		t.Fatal(err)
@@ -470,6 +533,30 @@ func TestAPIFlowAndLongPoll(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 on unsend, got %d", res.StatusCode)
+	}
+	res, err = http.Post(srv.URL+"/threads/42/edit", "application/json", bytes.NewBufferString(`{"message_id":"m1","text":"edited"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on edit, got %d", res.StatusCode)
+	}
+	res, err = http.Post(srv.URL+"/threads/42/forward", "application/json", bytes.NewBufferString(`{"message_id":"m1","target_thread_id":"99"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on forward, got %d", res.StatusCode)
+	}
+	res, err = http.Get(srv.URL + "/contacts?q=bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on contacts, got %d", res.StatusCode)
 	}
 	res, err = http.Post(srv.URL+"/threads/42/send-media", "application/json", bytes.NewBufferString(`{"path":"/tmp/photo.jpg"}`))
 	if err != nil {

@@ -31,6 +31,10 @@ type Service interface {
 	SendMediaWithOptions(ctx context.Context, threadID int64, filePath string, isVoice bool, durationMS int) (*client.Message, error)
 	MarkRead(ctx context.Context, threadID int64) error
 	React(ctx context.Context, threadID int64, messageID, emoji string) error
+	EditMessage(ctx context.Context, threadID int64, messageID, newText string) error
+	ForwardMessage(ctx context.Context, fromThreadID int64, messageID string, toThreadID int64) error
+	SearchContacts(ctx context.Context, query string) ([]client.ContactView, error)
+	VotePoll(ctx context.Context, threadID, pollID int64, selectedOptionIDs []int64) error
 	Unsend(ctx context.Context, threadID int64, messageID string) error
 	SetTyping(ctx context.Context, threadID int64, typing bool) error
 	WaitEvents(ctx context.Context, sinceSeq uint64, timeout time.Duration) (uint64, []client.Event)
@@ -70,6 +74,10 @@ func NewHandlerWithToken(svc Service, authToken string) http.Handler {
 	mux.HandleFunc("POST /threads/{id}/send-media", h.sendMedia)
 	mux.HandleFunc("POST /threads/{id}/read", h.markRead)
 	mux.HandleFunc("POST /threads/{id}/react", h.react)
+	mux.HandleFunc("POST /threads/{id}/edit", h.edit)
+	mux.HandleFunc("POST /threads/{id}/forward", h.forward)
+	mux.HandleFunc("GET /contacts", h.contacts)
+	mux.HandleFunc("POST /threads/{id}/poll/vote", h.votePoll)
 	mux.HandleFunc("POST /threads/{id}/unsend", h.unsend)
 	mux.HandleFunc("POST /threads/{id}/typing", h.typing)
 	mux.HandleFunc("POST /e2ee/reconnect", h.reconnectE2EE)
@@ -364,6 +372,43 @@ func (h *handler) react(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+type votePollRequest struct {
+	PollID          string   `json:"poll_id"`
+	SelectedOptions []string `json:"selected_options"`
+}
+
+func (h *handler) votePoll(w http.ResponseWriter, r *http.Request) {
+	threadID, err := parseThreadID(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req votePollRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<13)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	pollID, err := strconv.ParseInt(strings.TrimSpace(req.PollID), 10, 64)
+	if err != nil || pollID <= 0 {
+		writeErr(w, http.StatusBadRequest, "invalid poll_id")
+		return
+	}
+	optionIDs := make([]int64, 0, len(req.SelectedOptions))
+	for _, raw := range req.SelectedOptions {
+		oid, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || oid <= 0 {
+			writeErr(w, http.StatusBadRequest, "invalid option id")
+			return
+		}
+		optionIDs = append(optionIDs, oid)
+	}
+	if err := h.svc.VotePoll(r.Context(), threadID, pollID, optionIDs); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 type unsendRequest struct {
 	MessageID string `json:"message_id"`
 }
@@ -384,6 +429,66 @@ func (h *handler) unsend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type editRequest struct {
+	MessageID string `json:"message_id"`
+	Text      string `json:"text"`
+}
+
+func (h *handler) edit(w http.ResponseWriter, r *http.Request) {
+	threadID, err := parseThreadID(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req editRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if err := h.svc.EditMessage(r.Context(), threadID, req.MessageID, req.Text); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type forwardRequest struct {
+	MessageID      string `json:"message_id"`
+	TargetThreadID string `json:"target_thread_id"`
+}
+
+func (h *handler) forward(w http.ResponseWriter, r *http.Request) {
+	threadID, err := parseThreadID(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req forwardRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	targetID, err := strconv.ParseInt(strings.TrimSpace(req.TargetThreadID), 10, 64)
+	if err != nil || targetID <= 0 {
+		writeErr(w, http.StatusBadRequest, "invalid target_thread_id")
+		return
+	}
+	if err := h.svc.ForwardMessage(r.Context(), threadID, req.MessageID, targetID); err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *handler) contacts(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.SearchContacts(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		writeServiceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"contacts": items})
 }
 
 type typingRequest struct {

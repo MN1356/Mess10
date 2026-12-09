@@ -7,10 +7,10 @@ SceneCover {
         preferredWidth: 310
         preferredHeight: 211
         background: Color.create(backend.pageBg)
-        leftPadding: 18
-        rightPadding: 18
-        topPadding: 16
-        bottomPadding: 16
+        leftPadding: 14
+        rightPadding: 14
+        topPadding: 14
+        bottomPadding: 14
         layout: DockLayout {
         }
 
@@ -31,25 +31,28 @@ SceneCover {
                 }
 
                 Label {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    multiline: true
                     text: !backend.loggedIn ? "MessengerX" : (backend.unreadTotal > 0 ? ("" + backend.unreadTotal) : backend.i18n.allCaughtUp)
                     topMargin: 0
                     bottomMargin: 0
                     textStyle {
                         base: SystemDefaults.TextStyles.BigText
-                        fontSize: FontSize.PointValue
-                        fontSizeValue: backend.unreadTotal > 0 ? 18 : 11
+                        fontSize: backend.unreadTotal > 0 ? FontSize.XXLarge : FontSize.Medium
                         fontWeight: FontWeight.Bold
                         color: backend.unreadTotal > 0 ? Color.create("#0084FF") : Color.create(backend.primaryText)
                     }
                 }
 
                 Label {
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    multiline: true
                     text: !backend.loggedIn ? backend.i18n.notSignedIn : (backend.unreadTotal == 1 ? backend.i18n.unreadOne : (backend.unreadTotal > 1 ? backend.i18n.unreadMany : backend.i18n.noUnreadChats))
                     topMargin: 2
                     bottomMargin: 0
                     textStyle {
                         base: SystemDefaults.TextStyles.BodyText
-                        fontSize: FontSize.Medium
+                        fontSize: FontSize.XSmall
                         color: Color.create(backend.secondaryText)
                     }
                 }
@@ -58,8 +61,8 @@ SceneCover {
             ImageView {
                 imageSource: "asset:///icons/logo.png"
                 loadEffect: ImageViewLoadEffect.None
-                preferredWidth: 64
-                preferredHeight: 64
+                preferredWidth: 48
+                preferredHeight: 48
                 leftMargin: 8
                 verticalAlignment: VerticalAlignment.Top
             }
@@ -82,6 +85,7 @@ SceneCover {
             }
 
             Label {
+                horizontalAlignment: HorizontalAlignment.Fill
                 text: backend.latestThreadName
                 topMargin: 0
                 bottomMargin: 0
@@ -93,6 +97,7 @@ SceneCover {
             }
 
             Label {
+                horizontalAlignment: HorizontalAlignment.Fill
                 text: backend.latestThreadSnippet
                 topMargin: 2
                 bottomMargin: 0

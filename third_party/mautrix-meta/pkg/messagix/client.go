@@ -70,6 +70,7 @@ type Client struct {
 	stopCurrentConnections atomic.Pointer[context.CancelFunc]
 	connectionLoopStopped  *exsync.Event
 	canSendMessages        *exsync.Event
+	reconnectWake          chan struct{}
 }
 
 var MaxConnectBackoff = 5 * time.Minute
@@ -84,6 +85,7 @@ func NewClient(cookies *cookies.Cookies, logger zerolog.Logger, cfg *Config) *Cl
 		Platform:              cookies.Platform,
 		connectionLoopStopped: exsync.NewEvent(),
 		canSendMessages:       exsync.NewEvent(),
+		reconnectWake:         make(chan struct{}, 1),
 		socketSyncWaiters:     exsync.NewMap[int64, chan *PublishResponseData](),
 	}
 	cli.configs = httpclient.NewConfigs(cli)
@@ -288,13 +290,13 @@ func (c *Client) Connect(ctx context.Context) error {
 				return
 			}
 			c.HandleEvent(ctx, &TransientDisconnectEvent{Err: err, ConnectionAttempts: connectionAttempts})
-			if time.Since(connectStart) > 2*time.Minute && c.socketWasConnected.Load() {
-				// Reconnect immediately after a long successful connection
+			if time.Since(connectStart) > 15*time.Second && c.socketWasConnected.Load() {
+				// Reconnect immediately after a sustained connection
 				reconnectIn = 0
 				connectionAttempts = 0
 			} else {
 				if reconnectIn == 0 {
-					reconnectIn = 1 * time.Second
+					reconnectIn = 500 * time.Millisecond
 				}
 				connectionAttempts += 1
 				reconnectIn *= 2
@@ -314,6 +316,8 @@ func (c *Client) Connect(ctx context.Context) error {
 			}
 			select {
 			case <-time.After(reconnectIn):
+			case <-c.reconnectWake:
+				reconnectIn = 0
 			case <-ctx.Done():
 				return
 			}
@@ -393,6 +397,12 @@ func (c *Client) GetLogger() *zerolog.Logger {
 func (c *Client) ForceReconnect() {
 	if c == nil {
 		return
+	}
+	if c.reconnectWake != nil {
+		select {
+		case c.reconnectWake <- struct{}{}:
+		default:
+		}
 	}
 	c.socket.ForceReconnect()
 }
